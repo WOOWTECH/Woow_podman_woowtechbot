@@ -3,6 +3,32 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.7-rc.26-1 (local candidate)
+
+- Pin the HA rc.26 linux/amd64 GHCR manifest digest. HA rc.26 changes only the web app front end: its four icons
+  are the bubble helmet files below, byte for byte, with the same ?v= addresses, so `brand.cjs` only checks them
+  (brand: bubble helmet icons already in place). Outside /app/dist the image is the same as rc.25.
+- rc.25-2 (below) was a local candidate only and never ran on the formal instance.
+- Installed on the formal instance on 2026-11-29 17:10 +08 (one restart, 7.5 s) with `WTB_LLM_GW_ENABLED=false`:
+  the in-container model gateway left on since the 2026-11-26 test is off again, as on HA and PaaS. See
+  `docs/validation/podman-rc26-1-deployed-20261129.json`.
+
+## 0.1.7-rc.25-2 (local candidate, superseded by rc.26-1)
+
+- The web app's icons are the bubble helmet of the bot avatars (patch 0019): blue #377FE6, circle outline,
+  idle face, on a white tile. They show in the browser tab, About, settings, the web manifest (Android home
+  screen, splash screen) and the iPhone home screen. The HA rc.25 base still serves the PaaS woowtech bot
+  icons (blue tile, robot), so `brand.cjs` checks those four files, copies the bubble helmet icons of
+  `image/rootfs/opt/woowtechbot-podman/brand` over them while the image is built, and moves every icon
+  address in index.html, the web manifest and the About and settings scripts to `?v=<hash of the new file>`.
+  It writes nothing when a base has other icons or asks for them differently, and only checks once a base
+  ships the same files.
+- `image/brand/make-icons.mjs` draws the icons with the avatar spec. The previous icons are kept in
+  `tests/fixtures/brand/paas-icons` for the tests; the rc.14, rc.20 and rc.21 fixtures are replaced by rc.25.
+- Same HA rc.25 base digest; no change to the entry, pairing or health layers.
+- See `docs/validation/podman-rc25-2-helmet-icons-candidate-20261129.json` for the survey of every picture in the
+  web app, the image diff against rc.25-1 and the browser acceptance.
+
 ## 0.1.7-rc.25-1 (local candidate)
 
 - Pin the HA rc.25 linux/amd64 GHCR manifest digest. HA rc.25 carries the shared patches 0019 (bubble-helmet

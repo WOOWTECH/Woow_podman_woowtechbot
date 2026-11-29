@@ -8,7 +8,7 @@ woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://gith
 
 ## 它怎麼運作
 
-Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.25`，以 digest 固定），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
+Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.26`，以 digest 固定），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
 2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
@@ -183,11 +183,19 @@ WTB_LLM_GW_MAX_TOKENS=32000
 
 ## 圖示
 
-網頁版用 woowtech bot 圖示（藍底機器人），和 PaaS 相同：瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱也是 woowtechbot，新安裝的幕僚長就叫 woowtechbot。這是 HA 外掛映像從 0.1.7-rc.19 起的樣子，它採用了 PaaS 的整套品牌修改（rc.14 還是 MausBot 的圖示和名稱）。建置時會檢查圖示和 PaaS 的檔案逐位元相同，不同就停下；檔案副本在 `image/brand`。圖示網址會加上 `?v=<雜湊>`，Cloudflare 和瀏覽器不會再拿出舊圖。
+網頁版的圖示是泡泡頭盔，和 bot 頭像同一套畫法（HA 修補 0019，iOS、Android App 也是這套）：藍色 #377FE6、圓形外框、閒置表情、白五官，放在白色圓角底上。用在瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱是 woowtechbot，新安裝的幕僚長也叫 woowtechbot（HA 外掛映像從 0.1.7-rc.19 起採用 PaaS 的整套品牌修改）。
+
+這 4 個圖示檔由 `image/brand/make-icons.mjs` 產生，檔案清單和雜湊見 `image/brand/README.md`。HA 外掛映像從 0.1.7-rc.26 起直接帶著同樣的 4 個檔（逐位元相同，HA 也用同一張圖重畫了外掛商店的 icon.png 和 logo.png），網頁和 web manifest 裡的圖示網址也已經是 `?v=<新檔的雜湊>`。所以建置映像時 `brand.cjs` 只做檢查：
+
+1. 4 個圖示必須正是 `image/rootfs/opt/woowtechbot-podman/brand` 裡的泡泡頭盔檔案；
+2. 每個圖示網址都要帶新檔的雜湊（Cloudflare 和瀏覽器會把圖示存 4 小時，換了網址就馬上拿新圖）；
+3. iPhone 主畫面名稱和 web manifest 名稱都是 woowtechbot。
+
+不符合就停下，不會帶著沒看過的圖示上線。如果底層退回 rc.25 以前（還是 PaaS 的藍底機器人圖示），`brand.cjs` 會在建置時把圖示換成泡泡頭盔，並改好所有圖示網址；舊圖示留在 `tests/fixtures/brand/paas-icons` 給測試用。
 
 已經建好的幕僚長，名字存在資料裡，換版本不會改：在 App 裡改名，或用 owner API（容器內 `PATCH /api/bots/<id>`，內容 `{"name":"woowtechbot"}`）。
 
-手機上的 MausBot App 是上游在應用程式商店發佈的，圖示和打開畫面是 App 自帶的，這裡改不了。想在手機上也看到 woowtech bot 圖示，可以改用網頁版，和 PaaS 的建議相同：
+手機上的 MausBot App 是上游在應用程式商店發佈的，圖示和打開畫面是 App 自帶的，這裡改不了。想在手機上也看到泡泡頭盔圖示，可以改用網頁版，和 PaaS 的建議相同：
 
 1. 手機用 Chrome 打開 bot 的網址，例如 `https://woowtechbot-openclaw.woowtech.io`。
 2. 登入：管理員用 Cockpit 管理頁產生的瀏覽器配對碼；或用允許的信箱收驗證碼（見「Email 驗證碼登入」）。
@@ -229,11 +237,12 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - 沒有 HA Supervisor 備份；改用本 repo 的冷備份與還原腳本（見上一節）。
 - 外掛程式目前要求一定要有 `ingress_origin`，Podman 會自動用 bot 自己的網址代入。
 - Chromium 的沙盒是關閉的，改靠容器隔離，和 HA、PaaS 相同。
-- 目前正式站執行本機 Podman 衍生映像 `0.1.7-rc.25-1`（2026-11-29 起），固定 HA rc.25 私人 GHCR amd64 manifest digest，保留原資料與真手機註冊；Podman 衍生映像尚未推送 registry。詳見 [rc.25-1 部署證據](docs/validation/podman-rc25-1-deployed-20261129.json)與 [rc.25 候選驗收](docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json)；前一版見 [rc.23-1 部署證據](docs/validation/podman-rc23-digest-deployed-20261126.json)。手機的真機驗收結果與剩下的項目見 [剩餘真機驗收清單](docs/validation/podman-remaining-native-acceptance-20261126.json)。
+- 目前正式站執行本機 Podman 衍生映像 `0.1.7-rc.26-1`（2026-11-29 17:10 起），固定 HA rc.26 私人 GHCR amd64 manifest digest，保留原資料與真手機註冊；同一次重啟也關掉了 11-26 測試時打開的模型閘道（`WTB_LLM_GW_ENABLED=false`，和 HA、PaaS 預設相同）。Podman 衍生映像尚未推送 registry。詳見 [rc.26-1 部署證據](docs/validation/podman-rc26-1-deployed-20261129.json)；前一版見 [rc.25-1 部署證據](docs/validation/podman-rc25-1-deployed-20261129.json)與 [rc.25 候選驗收](docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json)。手機的真機驗收結果與剩下的項目見 [剩餘真機驗收清單](docs/validation/podman-remaining-native-acceptance-20261126.json)。
 - 手機 App 的圖示和打開畫面是 MausBot 的，那是 App 自帶的，這裡改不了；見「圖示」。
 - 上游 MausBot 的廣告（團隊方案、ModelGo、Boat 優惠等）和「公告」頁已拿掉，這是 PaaS 的修補 0016，HA 映像從 0.1.7-rc.20 起帶著。畫面上還有約一百處「MausBot」字樣，講的是手機 App、MausBot Cloud 和帳號等上游的東西，和 PaaS 一樣刻意保留。
 - HA rc.22 帶入 PaaS 修補 0017：頭像的十種通用輪廓、十種表情和黑白五官可切換；兩種編輯器不再列節慶款式，也不會自動裝扮。舊節慶 body ID 僅在畫面顯示通用機器人，原資料與上傳頭像保留。
 - HA rc.25 帶入 HA 與 PaaS 共用的修補 0019 和 0020。0019 把網站頭像全面換成泡泡頭盔：10 種外框、12 色、10 種表情和黑白五官，畫法和 iOS、Android App 相同，超出 64×64 框的部分會裁掉。第 12 色的資料值仍是 `chrome`，畫成珍珠白 #E6E8EC，泡泡邊和臉外小符號用銀色 #A8ADB4，名稱在所有語言都改成「珍珠白」（英文 Pearl white）。新機器人、按「重設」、沒存外框或外框認不得時一律是圓形；沒存表情時一律是「閒置」。五官色若選「依身體預設」，相對亮度大於 0.4 用黑色 #111111，否則用白色，所以橘、青兩色從黑五官變白五官。0020 補上 458 句繁體中文介面字串（owner 2026-11-29 確認用詞）。詳見 [rc.25 候選驗收](docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json)。
+- HA rc.26 只改網站前端：4 個網頁圖示換成泡泡頭盔（藍色、圓形、閒置，白色圓角底），和 Podman 產生的檔案逐位元相同；網站後端、技能和外掛檔都和 rc.25 一樣。HA 側邊欄圖示只能填 Material Design Icons 的名稱，所以維持 mdi:robot-happy。
 - 官方 App 2.0.0 從檔案選擇器選 CSV 會被拒，可以改成 .txt 或壓成 ZIP（上游 #7084）。配對連結沒有確認畫面。
 - 發布的網站請用 `.js` 當 JavaScript module 的副檔名：`.mjs` 會被當成一般下載檔送出，瀏覽器不會執行（HA、PaaS 相同）。
 - Codex 的工具範圍一定要保留 `native:*`。

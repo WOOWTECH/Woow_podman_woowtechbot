@@ -1,0 +1,87 @@
+{
+ "schema": "woowtech.podman.rc25-2-helmet-icons-candidate.v1",
+ "recordedAtUtc": "2026-11-29T08:20:00Z",
+ "scope": "Podman rc.25-2 derived image: the web app's icons become the bubble helmet of the bot avatars. Repo tests, an image diff against rc.25-1, the public check against a TLS stand-in, and a throwaway bot walked in real Chromium (light and dark). The formal instance was not changed by these checks; no phone or model event was sent.",
+ "request": "Owner, 2026-11-29 in the Podman chat: the browser favicon is not the bubble helmet yet; check every similar picture and replace them all.",
+ "survey": {
+  "replaced": {
+   "app-icon.svg": "browser tab (index.html link rel=icon), About dialog (56 px), settings (this browser row, 24 px)",
+   "apple-touch-icon.png": "iPhone and iPad home screen (index.html link rel=apple-touch-icon)",
+   "app-icon-192.png": "web manifest: Android home screen, installed app",
+   "app-icon-512.png": "web manifest: splash screen, large icon"
+  },
+  "checkedNotChanged": {
+   "dist/assets/cursor-{128,192,256}.webp and the inline 40/56/88 px copies": "old MausBot steel mascot; only referenced by a mascot component the bundle keeps but never renders (its forwardRef result is unused). No request for them in the walk.",
+   "dist/assets/logo-*.png": "a stacked-layers logo of the plugins panel, not a robot",
+   "dist/assets/cloud-home-{light,dark}.webp": "MausBot Cloud marketing screenshot (Cloud pages, hidden by patch 0016); product name kept on purpose",
+   "sign-in and pairing page": "text only, no picture; the tab shows app-icon.svg",
+   "browser notifications": "icon = the bot's uploaded picture or none (no app icon)",
+   "HA pairing page /_woowtechbot/": "inert on Podman; no icon of its own",
+   "Cockpit page": "no pictures",
+   "Android app launcher (WOOWTECH/woowtech_mika_smart_app, woowtech flavor)": "WOOW logo on #212121, not a robot"
+  }
+ },
+ "artwork": {
+  "drawing": "bubble helmet from the avatar spec (patch 0019): fill #377FE6 at 0.25 for the bubble, #377FE6 edge 2.5, white highlight arc at 0.7, face plate #377FE6, idle face in white; the helmet markup is identical to spec.mjs bubble(circle, idle, #377FE6) without its data attribute",
+  "tile": "white #FFFFFF, corner 112 of 512 (the earlier tile's corner); square corners for apple-touch-icon.png",
+  "scale": "helmet scaled 7.2 with its centre (32, 34) in the middle of the tile",
+  "generator": "image/brand/make-icons.mjs (Chromium 1208 renders the PNG files)",
+  "files": {
+   "app-icon.svg": { "bytes": 933, "sha256": "da902053b84000f0fb35fa80dfd94b431232c80bbcad1e8922b0edb9e6c09cae" },
+   "app-icon-192.png": { "bytes": 9398, "sha256": "155278417865a75afb228e600980aa9f06454e1ea32260c368e5ebf52f62e639" },
+   "app-icon-512.png": { "bytes": 26743, "sha256": "cfb61700608f9e8f0f6788062c38ada11f5dbbc066ffd04513ea69a542c3041d" },
+   "apple-touch-icon.png": { "bytes": 7250, "sha256": "0316ef5e3ec4d9b1d3ddf66b843834eee9a16795225aa4d72e59c532fb9d3a7f" }
+  }
+ },
+ "source": {
+  "haImageTag": "ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.25",
+  "haManifestDigest": "sha256:4f94cf2e68875c434e4861f638c904bd825c8bf01255fce9134a61e41fed6131",
+  "baseIcons": "the PaaS woowtech bot icons (blue tile, robot-happy glyph), sha256 pinned in brand.cjs BASE_ICONS"
+ },
+ "derivedImage": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.25-2",
+  "imageId": "sha256:4102eb7222c65a8a07344496ffcfea8dc3ff86425c6bb2eab65db5b829f38f3b",
+  "baseLabelMatchesPinnedHaDigest": true,
+  "buildStep": "entry self-test pass; brand: bubble helmet icons in place (7 addresses)",
+  "diffAgainstRc25_1": "content changes only in /opt/woowtechbot-podman/brand.cjs, the new /opt/woowtechbot-podman/brand/, the four icons, index.html, manifest.webmanifest, assets/App-CmRdSGVA.js and assets/SettingsModal-BjDiJhpa.js; entry.cjs differs in timestamp only",
+  "scriptsChangedOnlyInTheIconAddress": "App-CmRdSGVA.js (2,571,266 bytes) and SettingsModal-BjDiJhpa.js (418,709 bytes) equal rc.25-1 after swapping app-icon.svg?v=d9f7d603282c for ?v=da902053b840; file names kept",
+  "addresses": {
+   "index.html": ["./app-icon.svg?v=da902053b840", "./apple-touch-icon.png?v=0316ef5e3ec4", "./manifest.webmanifest?v=044108b16c40"],
+   "manifest.webmanifest": ["./app-icon-192.png?v=155278417865", "./app-icon-512.png?v=cfb61700608f"],
+   "scripts": ["/app-icon.svg?v=da902053b840 (About)", "/app-icon.svg?v=da902053b840 (settings)"]
+  },
+  "registryPublished": false
+ },
+ "repoChecks": {
+  "nodeTests": "46/46 (brand 10/10 rewritten for rc.25)",
+  "cjsSyntax": "pass",
+  "quadletDryRun": "4 variants, 0 failed",
+  "libVersion": "quadlet-lib 1.8.0 released",
+  "lockRelease": "5/5",
+  "pythonCockpitHelper": "OK",
+  "pythonBackupTar": "OK",
+  "shellcheck": "0.9.0, clean",
+  "versionPinAndCredentialScan": "pass"
+ },
+ "imageSuites": {
+  "tests/public.sh": "21/21 on the candidate, including: the bubble helmet icons arrive (v=da902053b840); the broken set-up is rejected"
+ },
+ "browserAcceptance": {
+  "setup": "throwaway bot from the candidate on a private Podman network (tmpfs /data, WTB_PUBLIC_URL https://bot.example.test:19443), a TLS stand-in like the tunnel, Chromium 1208 headless with the name mapped to 127.0.0.1; removed afterwards",
+  "checks": "23/23",
+  "results": [
+   "tab icon link and iPhone icon link ask for the new files by hash; both served byte for byte",
+   "web manifest name woowtechbot; its 192 and 512 icons are the new files with their hash; Chromium reads the manifest without errors",
+   "the tab icon drawn at 32 px: blue face (55,127,230), white tile, transparent corner",
+   "light and dark: About shows the bubble helmet icon (56 px), settings shows it (24 px)",
+   "no request for any old icon address; no MausBot mascot picture requested",
+   "no page errors; throwaway bot running, not OOM-killed, 0 restarts"
+  ]
+ },
+ "cache": "Cloudflare and browsers keep png/svg for 4 hours by address. index.html (no-cache) moves to the new addresses at once. A browser that already holds App-CmRdSGVA.js or SettingsModal-BjDiJhpa.js (immutable, same names) asks for the old app-icon.svg address in About and settings, and the server answers that address with the new file once its 4-hour cache ends.",
+ "parity": "HA (rc.25) and PaaS still serve the blue-tile robot icons. The four files are offered to both so the three editions serve the same bytes; when the HA base ships them, brand.cjs only checks.",
+ "limits": [
+  "A Chrome tab strip, Android home screen and iPhone home screen were not looked at on real devices: phone tests stay on hold.",
+  "The formal instance upgrade is recorded separately after it happens."
+ ]
+}

@@ -1,0 +1,65 @@
+{
+ "schema": "woowtech.podman.rc26-1-deployed.v1",
+ "recordedAtUtc": "2026-11-29T09:15:00Z",
+ "scope": "The formal Podman instance moved from 0.1.7-rc.25-1 to 0.1.7-rc.26-1 (HA rc.26 base: bubble helmet web app icons) and its in-container model gateway was turned off, in one restart. Also recorded: the test-time settings removed from the test bot and the instance on the owner's word. No phone or model event was sent by these checks.",
+ "ownerWords": [
+  "瀏覽器的favicon的圖例還沒有換成泡泡頭盔，你去把相關類似的都檢查一遍後都去更換",
+  "那有這類相關的設定都拿掉",
+  "並且如果ha addon paas有的話也要去通知拿掉",
+  "換正式站: 好; 測試信箱移除: 好; 平板: 保留"
+ ],
+ "base": {
+  "haImageTag": "ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.26",
+  "haManifestDigest": "sha256:db5a71e1a3e175dca72c1c3df097ac566cdbfead5d11302e448da1962baed734",
+  "haConfigDigestAndImageId": "sha256:15726ba475b78537a8e3468324c82623b76ecc61a04ed1faacfea2688fa4c5f1",
+  "tagResolvesToDigest": true,
+  "pull": "by digest with a temporary GHCR login in a tmpfs folder, removed after the pull; 8 s, only the new layers",
+  "layersVsRc25": "the 47 layers of rc.25 unchanged, 5 layers added (52)",
+  "filesVsRc25": "2,920 files compared under /app, /opt/omb-addon, /opt/openmausbot-browser and /usr/local/bin: 0 differ outside /app/dist; 106 differ inside /app/dist (the four icons and the rebuilt front-end chunks)",
+  "icons": "the four files of image/rootfs/opt/woowtechbot-podman/brand byte for byte",
+  "pagesVsBrandCjsOnRc25": "index.html and manifest.webmanifest equal what brand.cjs produced on rc.25 (manifest byte for byte; index.html apart from chunk names)"
+ },
+ "derivedImage": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.26-1",
+  "imageId": "sha256:47f0f04523067f80cd96de377bd816a51ac1682f003367c2c2cf13ac4f150364",
+  "commit": "5459728",
+  "buildStep": "entry self-test pass; brand: bubble helmet icons already in place (7 addresses)",
+  "registryPublished": false
+ },
+ "candidateChecks": {
+  "nodeTests": "47/47 (brand 11/11, including the real rc.26 pages)",
+  "versionPin": "VERSION matches WTB_BASE_TAG",
+  "quadletDryRun": "4 variants, 0 failed",
+  "tests/public.sh": "21/21; the broken set-up is rejected",
+  "browserWalk": "throwaway bot on the rc.26-1 image, Chromium light and dark: 23/23, no page errors"
+ },
+ "deployment": {
+  "command": "scripts/install.sh --set WTB_LLM_GW_ENABLED=false --set WTB_LLM_GW_UPSTREAM=",
+  "idleBeforeSwitch": "no bot busy and no message for 3 minutes",
+  "restartedAtLocal": "2026-11-29 17:10:10 +08",
+  "installSeconds": 7.5,
+  "service": "active, NRestarts 0, healthy",
+  "gateway": "WTB_LLM_GW_ENABLED=false; nothing listens on 8092; no llm-gw process",
+  "botsBeforeAfter": "identical (2 bots: ids, names, colours, outlines, tool settings, MCP servers)",
+  "devicesBeforeAfter": "identical (5 sessions)",
+  "smoke": "tests/smoke.sh --no-pairing 21/21 (bubble helmet icons at v=da902053b840)",
+  "public": "scripts/check-public.sh 20/20 (bubble helmet icons arrive through Cloudflare at v=da902053b840)",
+  "rollbackImageKept": "localhost/woowtechbot-podman:0.1.7-rc.25-1 and its HA rc.25 base"
+ },
+ "testSettingsRemoved": {
+  "testBot": "the bot 「Podman 實測 516b0108」 made for the 2026-11-24 tests: toolScope whitelist removed (All current tools), composio and helperModel back on; the owner turned on its browser; autoApprove false left (equals the default, unused with approval mode full)",
+  "cause": "the whitelist (native:* and mcp:agents:*) kept the higgsfield MCP server the owner added from loading; the next message after the change called the Higgsfield tools",
+  "testProvider": "the OpenAI-compatible provider of the 2026-11-26 gateway test (free Nemotron model) cleared through PUT /api/config; no bot used it; the app's own config backups still hold its key",
+  "gateway": "off, as the HA and PaaS defaults",
+  "testMailbox": "removed from the email sign-in list on the owner's word; its 2026-11-25 sign-in session is gone",
+  "tablet": "the Pixel Tablet session kept on the owner's word"
+ },
+ "relays": {
+  "HA": "received both notices (icons, test settings); answered with rc.26 on GHCR and its store icon.png/logo.png redrawn; its sidebar panel_icon stays mdi:robot-happy (Material Design Icons names only)",
+  "PaaS": "the 16:22 icon notice was dropped silently; the 16:43 resend of both notices was still queued at 17:15"
+ },
+ "limits": [
+  "The owner's own browser and phones were not looked at; a phone home screen icon added earlier changes only after it is removed and added again.",
+  "A tab that was open before the switch keeps the old page, icon included, until it is reloaded. rc.26 rebuilt the front-end scripts under new names, so a reload shows the new icon in the tab, About and settings at once."
+ ]
+}

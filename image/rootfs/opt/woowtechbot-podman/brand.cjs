@@ -1,95 +1,131 @@
 #!/usr/bin/env node
 'use strict';
-// brand.cjs: the woowtech bot icons in the web app, as in the PaaS edition. The HA add-on image has them
-// since 0.1.7-rc.19 (0.1.7-rc.14 still shipped the MausBot ones). This script runs while the image is built:
-//   - it checks that /app/dist/ carries the four woowtech bot icons, so a base that goes back to MausBot
-//     icons stops the build instead of reaching the host;
-//   - index.html: the home screen name on iPhones (apple-mobile-web-app-title) is woowtechbot;
-//   - rc.20 and older receive the existing shared icon hash; rc.21 and newer already have PaaS artwork
-//     content hashes on each icon and on the manifest, which this checker preserves byte for byte.
-//   brand.cjs <dist>          apply; fails when the files are not as expected (a new base changed them)
+// brand.cjs: the web app's icons are the bubble helmet of the bot avatars (patch 0019 of the HA add-on),
+// drawn by image/brand/make-icons.mjs. HA ships these same files since 0.1.7-rc.26; rc.25 and older serve the
+// woowtech bot icons of the PaaS edition (blue tile, robot). While the image is built this script:
+//   - checks that each icon in /app/dist/ is that PaaS one or already the bubble helmet one, so a base with
+//     other icons stops the build instead of reaching the host;
+//   - copies the bubble helmet icons of /opt/woowtechbot-podman/brand over them;
+//   - gives every address of an icon ?v=<first 12 hex digits of the file's sha256>, as the base does for its
+//     own icons: the two links in index.html, the two icons of the web manifest, the scripts that show the
+//     icon in About and in settings, and the manifest's own address in index.html. Cloudflare and browsers
+//     keep an icon for 4 hours by its address, so a new address shows the new icon at once. The scripts keep
+//     their file names.
+//   - checks that the iPhone home screen name and the web manifest name are woowtechbot.
+// When a base serves these same icons, it changes nothing and only checks.
+//   brand.cjs <dist>          apply; fails, writing nothing, when the files are not as expected
 //   brand.cjs --check <dist>  only check that it is applied
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// sha256 of image/brand: byte for byte what the PaaS edition serves (image/brand/README.md).
+// sha256 of brand/ next to this script: the bubble helmet icons (table in image/brand/README.md).
 const ICONS = {
+  'app-icon.svg': 'da902053b84000f0fb35fa80dfd94b431232c80bbcad1e8922b0edb9e6c09cae',
+  'app-icon-192.png': '155278417865a75afb228e600980aa9f06454e1ea32260c368e5ebf52f62e639',
+  'app-icon-512.png': 'cfb61700608f9e8f0f6788062c38ada11f5dbbc066ffd04513ea69a542c3041d',
+  'apple-touch-icon.png': '0316ef5e3ec4d9b1d3ddf66b843834eee9a16795225aa4d72e59c532fb9d3a7f',
+};
+// sha256 of the woowtech bot icons of the PaaS edition, which the HA base serves since 0.1.7-rc.19
+// (copies in tests/fixtures/brand/paas-icons).
+const BASE_ICONS = {
   'app-icon.svg': 'd9f7d603282c81a3a6645cbffdd4427ac1c5613d71fe1b994c6bb79689ab5f39',
   'app-icon-192.png': '18e0662796488c75f37a1f9962886d422f001d0abe1271ddc23042eeca259ca1',
   'app-icon-512.png': '5f13e4046b1014d25c5689da4a47cacba3bf7ef5223df08d237985315cb69c6e',
   'apple-touch-icon.png': '217fe540639eabae893ba14d284d913f2bd31b76a545d1d1612ef56ef3f8e1ac',
 };
-const VERSION = crypto.createHash('sha256').update(Object.values(ICONS).join('')).digest('hex').slice(0, 10);
-const contentHash = bytes => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+const SOURCE = path.join(__dirname, 'brand');
 const NAME = 'woowtechbot';
-const TITLE = /<meta name="apple-mobile-web-app-title" content="[^"]*" \/>/g;
-const HREFS = ['app-icon.svg', 'apple-touch-icon.png'];
-const SRCS = ['app-icon-192.png', 'app-icon-512.png'];
+const TITLE = /<meta name="apple-mobile-web-app-title" content="([^"]*)" \/>/g;
+const MANIFEST = /(?<=[./])manifest\.webmanifest\?v=([0-9a-f]{12})(?![0-9a-f])/g;
+// What index.html and the web manifest must ask for once each.
+const ONCE = { 'index.html': ['app-icon.svg', 'apple-touch-icon.png'], 'manifest.webmanifest': ['app-icon-192.png', 'app-icon-512.png'] };
+
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const short = hex => hex.slice(0, 12);
 const quote = s => s.replace(/[.?]/g, '\\$&');
-const ref = (file, attr, v) => new RegExp(`${attr}"(\\.?/)${quote(file)}${v ? quote(`?v=${v}`) : ''}"`, 'g');
+// "./app-icon.svg?v=…" in the pages, "/app-icon.svg?v=…" in the scripts.
+const versioned = file => new RegExp(`(?<=[./])${quote(file)}\\?v=([0-9a-f]{12})(?![0-9a-f])`, 'g');
 
 class BrandError extends Error {}
 const fail = message => { throw new BrandError(message); };
 const count = (text, re) => (text.match(re) || []).length;
-const files = dist => ({ index: path.join(dist, 'index.html'), manifest: path.join(dist, 'manifest.webmanifest') });
 
-function checkIcons(dist) {
+// The text files that may hold an icon address: the pages, the web manifest, the scripts and styles.
+function texts(dist) {
+  const top = fs.readdirSync(dist).filter(f => f.endsWith('.html') || f === 'manifest.webmanifest');
+  if (!top.includes('index.html')) fs.readFileSync(path.join(dist, 'index.html'));
+  const assets = path.join(dist, 'assets');
+  const inner = fs.existsSync(assets) ? fs.readdirSync(assets).filter(f => /\.(js|css)$/.test(f)).map(f => `assets/${f}`) : [];
+  return [...top, ...inner];
+}
+
+// What has to change, without writing anything: { copy: [icon files], writes: Map(file -> text), addresses }.
+function plan(dist) {
+  const copy = [];
   for (const [file, want] of Object.entries(ICONS)) {
     let got;
-    try { got = crypto.createHash('sha256').update(fs.readFileSync(path.join(dist, file))).digest('hex'); } catch { fail(`${file} is missing`); }
-    if (got !== want) fail(`${file} is not the woowtech bot icon`);
+    try { got = sha256(fs.readFileSync(path.join(dist, file))); } catch { fail(`${file} is missing`); }
+    if (got === want) continue;
+    if (got !== BASE_ICONS[file]) fail(`${file} is neither the woowtech bot icon of the base nor the bubble helmet one: the base changed, look before building`);
+    copy.push(file);
   }
-}
-
-// Problems with the applied state, or none.
-function problems(dist) {
-  const { index, manifest } = files(dist);
-  const html = fs.readFileSync(index, 'utf8');
-  const found = [];
-  const titles = html.match(TITLE) || [];
-  if (titles.length !== 1 || !titles[0].includes(`content="${NAME}"`)) found.push('the iPhone home screen name is not woowtechbot');
-  let json, manifestText;
-  try { manifestText = fs.readFileSync(manifest, 'utf8'); json = JSON.parse(manifestText); } catch { found.push('manifest.webmanifest is not valid JSON'); return found; }
-  if (json.name !== NAME || json.short_name !== NAME) found.push('the web manifest name is not woowtechbot');
-  const srcs = (json.icons || []).map(icon => icon.src);
-  const hasSrc = (file, version) => srcs.some(src => /^\.?\//.test(src) && src.replace(/^\.?\//, '') === `${file}?v=${version}`);
-  const contentVersioned = HREFS.every(file => count(html, ref(file, 'href=', ICONS[file].slice(0, 12))) === 1)
-    && count(html, ref('manifest.webmanifest', 'href=', contentHash(manifestText))) === 1
-    && SRCS.every(file => hasSrc(file, ICONS[file].slice(0, 12)));
-  if (!contentVersioned) {
-    for (const file of HREFS) if (count(html, ref(file, 'href=', VERSION)) !== 1) found.push(`index.html does not ask for ${file}?v=${VERSION}`);
-    for (const file of SRCS) if (!hasSrc(file, VERSION)) found.push(`the web manifest does not ask for ${file}?v=${VERSION}`);
+  const writes = new Map();
+  let addresses = 0;
+  let manifestBefore, manifestAfter;
+  for (const file of texts(dist)) {
+    const before = fs.readFileSync(path.join(dist, file), 'utf8');
+    let text = before;
+    for (const icon of Object.keys(ICONS)) {
+      text = text.replace(versioned(icon), (match, v) => {
+        if (v !== short(ICONS[icon]) && v !== short(BASE_ICONS[icon])) fail(`${file} asks for ${icon}?v=${v}, which is neither icon: the base changed, look before building`);
+        addresses += 1;
+        return `${icon}?v=${short(ICONS[icon])}`;
+      });
+    }
+    for (const icon of ONCE[file] || []) {
+      if (count(text, versioned(icon)) !== 1) fail(`${file} does not ask for ${icon} once: the base changed, look before building`);
+    }
+    if (file === 'manifest.webmanifest') { manifestBefore = before; manifestAfter = text; }
+    if (text !== before) writes.set(file, text);
   }
-  return found;
-}
+  if (manifestAfter === undefined) fail('manifest.webmanifest is missing');
+  let json;
+  try { json = JSON.parse(manifestAfter); } catch { fail('manifest.webmanifest is not valid JSON'); }
+  if (json.name !== NAME || json.short_name !== NAME) fail('the web manifest name is not woowtechbot');
 
-function versionLabel(dist) {
-  const html = fs.readFileSync(files(dist).index, 'utf8');
-  return html.includes(`app-icon.svg?v=${ICONS['app-icon.svg'].slice(0, 12)}`) ? 'per-file SHA256' : `v=${VERSION}`;
+  let html = writes.get('index.html') ?? fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const titles = [...html.matchAll(TITLE)];
+  if (titles.length !== 1 || titles[0][1] !== NAME) fail('the iPhone home screen name is not woowtechbot: the base changed, look before building');
+  if (count(html, MANIFEST) !== 1) fail('index.html does not ask for manifest.webmanifest once: the base changed, look before building');
+  const known = [short(sha256(manifestBefore)), short(sha256(manifestAfter))];
+  html = html.replace(MANIFEST, (match, v) => {
+    if (!known.includes(v)) fail(`index.html asks for manifest.webmanifest?v=${v}, which is not the manifest's hash: the base changed, look before building`);
+    return `manifest.webmanifest?v=${known[1]}`;
+  });
+  if (html !== fs.readFileSync(path.join(dist, 'index.html'), 'utf8')) writes.set('index.html', html);
+  else writes.delete('index.html');
+  return { copy, writes, addresses: addresses + 1 };
 }
 
 function apply(dist) {
-  checkIcons(dist);
-  if (!problems(dist).length) return 'already in place';
-  const { index, manifest } = files(dist);
-  let html = fs.readFileSync(index, 'utf8');
-  if (count(html, TITLE) !== 1) fail('index.html has no single apple-mobile-web-app-title: the base changed, look before building');
-  html = html.replace(TITLE, `<meta name="apple-mobile-web-app-title" content="${NAME}" />`);
-  for (const file of HREFS) {
-    if (count(html, ref(file, 'href=')) !== 1) fail(`index.html does not link ${file} once: the base changed, look before building`);
-    html = html.replace(ref(file, 'href='), (_, prefix) => `href="${prefix}${file}?v=${VERSION}"`);
+  const { copy, writes } = plan(dist);
+  if (!copy.length && !writes.size) return 'already in place';
+  for (const file of copy) {
+    const bytes = fs.readFileSync(path.join(SOURCE, file));
+    if (sha256(bytes) !== ICONS[file]) fail(`the image's own ${file} is not the pinned bubble helmet icon`);
   }
-  let text = fs.readFileSync(manifest, 'utf8');
-  for (const file of SRCS) {
-    if (count(text, ref(file, '"src": ')) !== 1) fail(`manifest.webmanifest does not list ${file} once: the base changed, look before building`);
-    text = text.replace(ref(file, '"src": '), (_, prefix) => `"src": "${prefix}${file}?v=${VERSION}"`);
-  }
-  fs.writeFileSync(index, html);
-  fs.writeFileSync(manifest, text);
-  const left = problems(dist);
-  if (left.length) fail(left.join('; '));
+  for (const file of copy) fs.copyFileSync(path.join(SOURCE, file), path.join(dist, file));
+  for (const [file, text] of writes) fs.writeFileSync(path.join(dist, file), text);
+  const left = plan(dist);
+  if (left.copy.length || left.writes.size) fail('the icons are still not in place after writing them');
   return 'in place';
+}
+
+function check(dist) {
+  const { copy, writes } = plan(dist);
+  for (const file of copy) fail(`${file} is still the woowtech bot icon of the base`);
+  for (const file of writes.keys()) fail(`${file} does not ask for the bubble helmet icons by their hash`);
 }
 
 function main(argv) {
@@ -100,14 +136,10 @@ function main(argv) {
     return 2;
   }
   try {
-    if (checkOnly) {
-      checkIcons(dist);
-      const found = problems(dist);
-      if (found.length) fail(found.join('; '));
-      process.stdout.write(`brand: woowtech bot icons in place (${versionLabel(dist)})\n`);
-    } else {
-      process.stdout.write(`brand: woowtech bot icons ${apply(dist)} (${versionLabel(dist)})\n`);
-    }
+    let state = 'in place';
+    if (checkOnly) check(dist);
+    else state = apply(dist);
+    process.stdout.write(`brand: bubble helmet icons ${state} (${plan(dist).addresses} addresses)\n`);
     return 0;
   } catch (err) {
     if (!(err instanceof BrandError) && err.code !== 'ENOENT') throw err;
@@ -117,4 +149,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { ICONS, VERSION, main };
+module.exports = { ICONS, BASE_ICONS, main };
