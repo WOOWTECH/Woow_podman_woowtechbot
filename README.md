@@ -183,11 +183,19 @@ WTB_LLM_GW_MAX_TOKENS=32000
 
 ## 圖示
 
-網頁版用 woowtech bot 圖示（藍底機器人），和 PaaS 相同：瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱也是 woowtechbot，新安裝的幕僚長就叫 woowtechbot。這是 HA 外掛映像從 0.1.7-rc.19 起的樣子，它採用了 PaaS 的整套品牌修改（rc.14 還是 MausBot 的圖示和名稱）。建置時會檢查圖示和 PaaS 的檔案逐位元相同，不同就停下；檔案副本在 `image/brand`。圖示網址會加上 `?v=<雜湊>`，Cloudflare 和瀏覽器不會再拿出舊圖。
+網頁版的圖示是泡泡頭盔，和 bot 頭像同一套畫法（HA 修補 0019，iOS、Android App 也是這套）：藍色 #377FE6、圓形外框、閒置表情、白五官，放在白色圓角底上。用在瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱是 woowtechbot，新安裝的幕僚長也叫 woowtechbot（HA 外掛映像從 0.1.7-rc.19 起採用 PaaS 的整套品牌修改）。
+
+HA 外掛映像（rc.25）還是 PaaS 的 woowtech bot 圖示（藍底機器人），所以建置映像時 `brand.cjs` 會：
+
+1. 先確認底層的 4 個圖示正是那幾個檔案，不是就停下，不會帶著沒看過的圖示上線；
+2. 換成 `image/rootfs/opt/woowtechbot-podman/brand` 裡的泡泡頭盔圖示（檔名不變，HA Ingress 的網址規則不用動）；
+3. 把網頁、web manifest，以及「關於」、設定頁腳本裡的圖示網址都改成 `?v=<新檔的雜湊>`。Cloudflare 和瀏覽器會把圖示存 4 小時，換了網址就馬上拿新圖。
+
+圖示由 `image/brand/make-icons.mjs` 產生，檔案清單和雜湊見 `image/brand/README.md`。舊的藍底機器人圖示留在 `tests/fixtures/brand/paas-icons` 給測試用。HA 和 PaaS 換上同樣的檔案以後，建置時只會檢查，不再替換。
 
 已經建好的幕僚長，名字存在資料裡，換版本不會改：在 App 裡改名，或用 owner API（容器內 `PATCH /api/bots/<id>`，內容 `{"name":"woowtechbot"}`）。
 
-手機上的 MausBot App 是上游在應用程式商店發佈的，圖示和打開畫面是 App 自帶的，這裡改不了。想在手機上也看到 woowtech bot 圖示，可以改用網頁版，和 PaaS 的建議相同：
+手機上的 MausBot App 是上游在應用程式商店發佈的，圖示和打開畫面是 App 自帶的，這裡改不了。想在手機上也看到泡泡頭盔圖示，可以改用網頁版，和 PaaS 的建議相同：
 
 1. 手機用 Chrome 打開 bot 的網址，例如 `https://woowtechbot-openclaw.woowtech.io`。
 2. 登入：管理員用 Cockpit 管理頁產生的瀏覽器配對碼；或用允許的信箱收驗證碼（見「Email 驗證碼登入」）。
