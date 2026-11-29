@@ -13,6 +13,8 @@ the revision of this repo's packaging on it.
   and the white-tile helmet of HA rc.26 (kept in `tests/fixtures/brand/tile-icons`). On the pinned rc.26 base it
   copies the three transparent icons and moves 7 addresses; the iPhone icon and its address stay.
 - Same HA rc.26 base digest. See `docs/validation/podman-rc26-2-transparent-icons-candidate-20261129.json`.
+- Installed on the formal instance on 2026-11-29 18:32 +08 (one restart, 6.9 s); see
+  `docs/validation/podman-rc26-2-deployed-20261129.json`.
 
 ## 0.1.7-rc.26-1 (local candidate)
 

@@ -237,7 +237,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - 沒有 HA Supervisor 備份；改用本 repo 的冷備份與還原腳本（見上一節）。
 - 外掛程式目前要求一定要有 `ingress_origin`，Podman 會自動用 bot 自己的網址代入。
 - Chromium 的沙盒是關閉的，改靠容器隔離，和 HA、PaaS 相同。
-- 目前正式站執行本機 Podman 衍生映像 `0.1.7-rc.26-1`（2026-11-29 17:10 起），固定 HA rc.26 私人 GHCR amd64 manifest digest，保留原資料與真手機註冊；同一次重啟也關掉了 11-26 測試時打開的模型閘道（`WTB_LLM_GW_ENABLED=false`，和 HA、PaaS 預設相同）。Podman 衍生映像尚未推送 registry。詳見 [rc.26-1 部署證據](docs/validation/podman-rc26-1-deployed-20261129.json)；前一版見 [rc.25-1 部署證據](docs/validation/podman-rc25-1-deployed-20261129.json)與 [rc.25 候選驗收](docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json)。手機的真機驗收結果與剩下的項目見 [剩餘真機驗收清單](docs/validation/podman-remaining-native-acceptance-20261126.json)。
+- 目前正式站執行本機 Podman 衍生映像 `0.1.7-rc.26-2`（2026-11-29 18:32 起，網頁圖示是去背的泡泡頭盔），固定 HA rc.26 私人 GHCR amd64 manifest digest，保留原資料與真手機註冊；模型閘道關閉（`WTB_LLM_GW_ENABLED=false`，和 HA、PaaS 預設相同）。Podman 衍生映像尚未推送 registry。詳見 [rc.26-2 部署證據](docs/validation/podman-rc26-2-deployed-20261129.json)與 [rc.26-2 候選驗收](docs/validation/podman-rc26-2-transparent-icons-candidate-20261129.json)；前一版見 [rc.26-1 部署證據](docs/validation/podman-rc26-1-deployed-20261129.json)。手機的真機驗收結果與剩下的項目見 [剩餘真機驗收清單](docs/validation/podman-remaining-native-acceptance-20261126.json)。
 - 手機 App 的圖示和打開畫面是 MausBot 的，那是 App 自帶的，這裡改不了；見「圖示」。
 - 上游 MausBot 的廣告（團隊方案、ModelGo、Boat 優惠等）和「公告」頁已拿掉，這是 PaaS 的修補 0016，HA 映像從 0.1.7-rc.20 起帶著。畫面上還有約一百處「MausBot」字樣，講的是手機 App、MausBot Cloud 和帳號等上游的東西，和 PaaS 一樣刻意保留。
 - HA rc.22 帶入 PaaS 修補 0017：頭像的十種通用輪廓、十種表情和黑白五官可切換；兩種編輯器不再列節慶款式，也不會自動裝扮。舊節慶 body ID 僅在畫面顯示通用機器人，原資料與上傳頭像保留。
