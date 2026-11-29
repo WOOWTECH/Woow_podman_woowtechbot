@@ -9,6 +9,8 @@ the revision of this repo's packaging on it.
   (web manifest included), so `brand.cjs` only checks them (already in place, 7 addresses). Outside /app/dist the
   image equals rc.26. The rc.27 pages and script pieces become test fixtures; rc.25 and rc.26 bases end up with
   the same pages. See `docs/validation/podman-rc27-1-candidate-20261129.json`.
+- Installed on the formal instance on 2026-11-29 19:08 +08 (one restart, 5.7 s; no visible change); see
+  `docs/validation/podman-rc27-1-deployed-20261129.json`.
 
 ## 0.1.7-rc.26-2 (local candidate)
 
