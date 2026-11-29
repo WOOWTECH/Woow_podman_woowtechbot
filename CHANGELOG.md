@@ -3,6 +3,17 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.7-rc.26-2 (local candidate)
+
+- The web app icons lose their white tile (owner, 2026-11-29: 「favicon圖例都要去用去背的」「像網站上面的」): the
+  browser tab, About, settings and web manifest icons are the bubble helmet on a transparent background, as the
+  avatars are drawn on the site, scaled to 90 % of the icon. The iPhone home screen icon keeps its white square,
+  because iOS fills transparent pixels with black; it is the same file as before.
+- `brand.cjs` knows two earlier icon sets and replaces either: the PaaS woowtech bot icons (HA rc.25 and older)
+  and the white-tile helmet of HA rc.26 (kept in `tests/fixtures/brand/tile-icons`). On the pinned rc.26 base it
+  copies the three transparent icons and moves 7 addresses; the iPhone icon and its address stay.
+- Same HA rc.26 base digest. See `docs/validation/podman-rc26-2-transparent-icons-candidate-20261129.json`.
+
 ## 0.1.7-rc.26-1 (local candidate)
 
 - Pin the HA rc.26 linux/amd64 GHCR manifest digest. HA rc.26 changes only the web app front end: its four icons

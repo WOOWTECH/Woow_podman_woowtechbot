@@ -8,9 +8,9 @@ ARG WTB_VERSION
 ARG BASE_IMAGE
 COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
 # Fail the build, not the first start, when a future base no longer has what entry.cjs and brand.cjs
-# rely on. brand.cjs checks that the base carries the bubble helmet icons of /opt/woowtechbot-podman/brand
-# (HA has since 0.1.7-rc.26) with ?v=<hash of the file> on every icon address; on an older base with the
-# PaaS woowtech bot icons it puts the bubble helmet ones in their place and moves the addresses.
+# rely on. brand.cjs puts the transparent bubble helmet icons of /opt/woowtechbot-podman/brand in place of
+# the base's known earlier ones (HA 0.1.7-rc.26: the helmet on a white tile; rc.25 and older: the PaaS woowtech
+# bot icons) and gives every icon address ?v=<hash of the new file>; a base that ships them is only checked.
 RUN test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
     chmod 0644 /opt/woowtechbot-podman/*.cjs /opt/woowtechbot-podman/brand/* && \
     node --check /opt/woowtechbot-podman/entry.cjs && node --check /opt/woowtechbot-podman/pair.cjs && \

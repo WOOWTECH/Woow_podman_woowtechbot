@@ -183,15 +183,15 @@ WTB_LLM_GW_MAX_TOKENS=32000
 
 ## 圖示
 
-網頁版的圖示是泡泡頭盔，和 bot 頭像同一套畫法（HA 修補 0019，iOS、Android App 也是這套）：藍色 #377FE6、圓形外框、閒置表情、白五官，放在白色圓角底上。用在瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱是 woowtechbot，新安裝的幕僚長也叫 woowtechbot（HA 外掛映像從 0.1.7-rc.19 起採用 PaaS 的整套品牌修改）。
+網頁版的圖示是泡泡頭盔，和 bot 頭像同一套畫法（HA 修補 0019，iOS、Android App 也是這套）：藍色 #377FE6、圓形外框、閒置表情、白五官，去背，就像網站上的頭像。iPhone 主畫面的圖示維持白色方底，因為 iOS 會把透明的地方填成黑色。用在瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱是 woowtechbot，新安裝的幕僚長也叫 woowtechbot（HA 外掛映像從 0.1.7-rc.19 起採用 PaaS 的整套品牌修改）。
 
-這 4 個圖示檔由 `image/brand/make-icons.mjs` 產生，檔案清單和雜湊見 `image/brand/README.md`。HA 外掛映像從 0.1.7-rc.26 起直接帶著同樣的 4 個檔（逐位元相同，HA 也用同一張圖重畫了外掛商店的 icon.png 和 logo.png），網頁和 web manifest 裡的圖示網址也已經是 `?v=<新檔的雜湊>`。所以建置映像時 `brand.cjs` 只做檢查：
+這 4 個圖示檔由 `image/brand/make-icons.mjs` 產生，檔案清單和雜湊見 `image/brand/README.md`。HA 外掛映像 0.1.7-rc.26 帶的是白色圓角底的版本（rc.25 以前是 PaaS 的藍底機器人），所以建置映像時 `brand.cjs` 會：
 
-1. 4 個圖示必須正是 `image/rootfs/opt/woowtechbot-podman/brand` 裡的泡泡頭盔檔案；
-2. 每個圖示網址都要帶新檔的雜湊（Cloudflare 和瀏覽器會把圖示存 4 小時，換了網址就馬上拿新圖）；
-3. iPhone 主畫面名稱和 web manifest 名稱都是 woowtechbot。
+1. 先確認底層的圖示是這兩種舊版之一，不是就停下，不會帶著沒看過的圖示上線；
+2. 換成 `image/rootfs/opt/woowtechbot-podman/brand` 裡的去背泡泡頭盔（檔名不變，HA Ingress 的網址規則不用動；iPhone 圖示 rc.26 已經是同一個檔）；
+3. 把網頁、web manifest，以及「關於」、設定頁腳本裡的圖示網址都改成 `?v=<新檔的雜湊>`。Cloudflare 和瀏覽器會把圖示存 4 小時，換了網址就馬上拿新圖。
 
-不符合就停下，不會帶著沒看過的圖示上線。如果底層退回 rc.25 以前（還是 PaaS 的藍底機器人圖示），`brand.cjs` 會在建置時把圖示換成泡泡頭盔，並改好所有圖示網址；舊圖示留在 `tests/fixtures/brand/paas-icons` 給測試用。
+兩種舊圖示留在 `tests/fixtures/brand/paas-icons` 和 `tests/fixtures/brand/tile-icons` 給測試用。HA 和 PaaS 換上同樣的檔案以後，建置時只會檢查，不再替換。
 
 已經建好的幕僚長，名字存在資料裡，換版本不會改：在 App 裡改名，或用 owner API（容器內 `PATCH /api/bots/<id>`，內容 `{"name":"woowtechbot"}`）。
 

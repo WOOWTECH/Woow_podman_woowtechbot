@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// brand.cjs: the web app's icons are the bubble helmet of the bot avatars (patch 0019 of the HA add-on),
-// drawn by image/brand/make-icons.mjs. HA ships these same files since 0.1.7-rc.26; rc.25 and older serve the
-// woowtech bot icons of the PaaS edition (blue tile, robot). While the image is built this script:
-//   - checks that each icon in /app/dist/ is that PaaS one or already the bubble helmet one, so a base with
-//     other icons stops the build instead of reaching the host;
+// brand.cjs: the web app's icons are the bubble helmet of the bot avatars (patch 0019 of the HA add-on) on a
+// transparent background, as the avatars are drawn on the site; the iPhone icon keeps a white square (iOS
+// fills transparent pixels with black). image/brand/make-icons.mjs draws them. Earlier bases serve earlier
+// icons: HA 0.1.7-rc.26 the same helmet on a white tile, rc.25 and older the woowtech bot icons of the PaaS
+// edition (blue tile, robot). While the image is built this script:
+//   - checks that each icon in /app/dist/ is one of those earlier ones or already the current one, so a base
+//     with other icons stops the build instead of reaching the host;
 //   - copies the bubble helmet icons of /opt/woowtechbot-podman/brand over them;
 //   - gives every address of an icon ?v=<first 12 hex digits of the file's sha256>, as the base does for its
 //     own icons: the two links in index.html, the two icons of the web manifest, the scripts that show the
@@ -21,18 +23,19 @@ const path = require('node:path');
 
 // sha256 of brand/ next to this script: the bubble helmet icons (table in image/brand/README.md).
 const ICONS = {
-  'app-icon.svg': 'da902053b84000f0fb35fa80dfd94b431232c80bbcad1e8922b0edb9e6c09cae',
-  'app-icon-192.png': '155278417865a75afb228e600980aa9f06454e1ea32260c368e5ebf52f62e639',
-  'app-icon-512.png': 'cfb61700608f9e8f0f6788062c38ada11f5dbbc066ffd04513ea69a542c3041d',
+  'app-icon.svg': '72a72a6a16cbc3f94492fcfa151b8186c3279b005b570d8eb823ab1ce38c256a',
+  'app-icon-192.png': 'fab3d0f4f8896961cb3222d85e1eb3346f2ce9e9f8d803e30c0c09ce518520e8',
+  'app-icon-512.png': '76e139269bcb2202723956e45a317bbf5bb49c736fe67fc992c74c8222359f81',
   'apple-touch-icon.png': '0316ef5e3ec4d9b1d3ddf66b843834eee9a16795225aa4d72e59c532fb9d3a7f',
 };
-// sha256 of the woowtech bot icons of the PaaS edition, which the HA base serves since 0.1.7-rc.19
-// (copies in tests/fixtures/brand/paas-icons).
+// sha256 of the earlier icons a base may serve, the only ones this script replaces: the PaaS woowtech bot icons
+// (HA 0.1.7-rc.19 to rc.25; tests/fixtures/brand/paas-icons) and the white-tile helmet of HA 0.1.7-rc.26
+// (tests/fixtures/brand/tile-icons; its iPhone icon is the current one).
 const BASE_ICONS = {
-  'app-icon.svg': 'd9f7d603282c81a3a6645cbffdd4427ac1c5613d71fe1b994c6bb79689ab5f39',
-  'app-icon-192.png': '18e0662796488c75f37a1f9962886d422f001d0abe1271ddc23042eeca259ca1',
-  'app-icon-512.png': '5f13e4046b1014d25c5689da4a47cacba3bf7ef5223df08d237985315cb69c6e',
-  'apple-touch-icon.png': '217fe540639eabae893ba14d284d913f2bd31b76a545d1d1612ef56ef3f8e1ac',
+  'app-icon.svg': ['d9f7d603282c81a3a6645cbffdd4427ac1c5613d71fe1b994c6bb79689ab5f39', 'da902053b84000f0fb35fa80dfd94b431232c80bbcad1e8922b0edb9e6c09cae'],
+  'app-icon-192.png': ['18e0662796488c75f37a1f9962886d422f001d0abe1271ddc23042eeca259ca1', '155278417865a75afb228e600980aa9f06454e1ea32260c368e5ebf52f62e639'],
+  'app-icon-512.png': ['5f13e4046b1014d25c5689da4a47cacba3bf7ef5223df08d237985315cb69c6e', 'cfb61700608f9e8f0f6788062c38ada11f5dbbc066ffd04513ea69a542c3041d'],
+  'apple-touch-icon.png': ['217fe540639eabae893ba14d284d913f2bd31b76a545d1d1612ef56ef3f8e1ac'],
 };
 const SOURCE = path.join(__dirname, 'brand');
 const NAME = 'woowtechbot';
@@ -67,7 +70,7 @@ function plan(dist) {
     let got;
     try { got = sha256(fs.readFileSync(path.join(dist, file))); } catch { fail(`${file} is missing`); }
     if (got === want) continue;
-    if (got !== BASE_ICONS[file]) fail(`${file} is neither the woowtech bot icon of the base nor the bubble helmet one: the base changed, look before building`);
+    if (!BASE_ICONS[file].includes(got)) fail(`${file} is neither a known earlier icon nor the current bubble helmet one: the base changed, look before building`);
     copy.push(file);
   }
   const writes = new Map();
@@ -78,7 +81,7 @@ function plan(dist) {
     let text = before;
     for (const icon of Object.keys(ICONS)) {
       text = text.replace(versioned(icon), (match, v) => {
-        if (v !== short(ICONS[icon]) && v !== short(BASE_ICONS[icon])) fail(`${file} asks for ${icon}?v=${v}, which is neither icon: the base changed, look before building`);
+        if (v !== short(ICONS[icon]) && !BASE_ICONS[icon].some(hex => short(hex) === v)) fail(`${file} asks for ${icon}?v=${v}, which is no known icon: the base changed, look before building`);
         addresses += 1;
         return `${icon}?v=${short(ICONS[icon])}`;
       });
@@ -124,7 +127,7 @@ function apply(dist) {
 
 function check(dist) {
   const { copy, writes } = plan(dist);
-  for (const file of copy) fail(`${file} is still the woowtech bot icon of the base`);
+  for (const file of copy) fail(`${file} is still an earlier icon of the base`);
   for (const file of writes.keys()) fail(`${file} does not ask for the bubble helmet icons by their hash`);
 }
 
