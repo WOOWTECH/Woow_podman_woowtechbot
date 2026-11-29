@@ -1,0 +1,31 @@
+{
+ "schema": "woowtech.podman.rc27-1-candidate.v1",
+ "recordedAtUtc": "2026-11-29T11:05:00Z",
+ "scope": "Podman rc.27-1 derived image on HA rc.27, which ships the transparent icons of rc.26-2. Repo tests, the public check against a TLS stand-in and a throwaway bot walked in real Chromium. The formal instance was not changed by these checks.",
+ "base": {
+  "haImageTag": "ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.27",
+  "haManifestDigest": "sha256:6d31d890f2a253687f3b32537174c2c6e87e408d11cdefad9da6368d94bffb1f",
+  "haConfigDigestAndImageId": "sha256:9748a39624820e09522168ebaef66ec356210b265d16dd9374e94cdbaab4427d",
+  "tagResolvesToDigest": true,
+  "layersVsRc26": "the 52 layers of rc.26 unchanged, 5 added (57)",
+  "filesVsRc26": "0 differ outside /app/dist; 105 differ inside (3 icons, index.html, manifest and renamed front-end chunks)",
+  "icons": "the four files of image/rootfs/opt/woowtechbot-podman/brand byte for byte",
+  "manifest": "byte for byte the one the formal instance (rc.26-2) serves; index.html asks for it at ?v=f4c6a9ab3406"
+ },
+ "derivedImage": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.27-1",
+  "imageId": "8de77dc424a9eeda217c29476cf0032382444cdf87c7461dda2ee433e9b79535",
+  "buildStep": "entry self-test pass; brand: bubble helmet icons already in place (7 addresses)",
+  "registryPublished": false
+ },
+ "checks": {
+  "nodeTests": "48/48 (brand 12/12: the real rc.27 pages are only checked; rc.25 and rc.26 bases end up with the same pages)",
+  "versionPin": "VERSION matches WTB_BASE_TAG",
+  "quadletDryRun": "4 variants, 0 failed",
+  "tests/public.sh": "21/21; the broken set-up is rejected",
+  "browserWalk": "23/23 light and dark, no page errors"
+ },
+ "limits": [
+  "No visible change against the formal rc.26-2: the same icons and addresses; the front-end chunks are HA's own build."
+ ]
+}

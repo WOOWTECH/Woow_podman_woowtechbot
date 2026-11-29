@@ -1,7 +1,8 @@
 // make-icons.mjs: draws the four web app icons in image/rootfs/opt/woowtechbot-podman/brand. The picture is
 // the bubble helmet of the bot avatars (patch 0019 of the HA add-on, the same drawing as the iOS and Android
-// apps): blue #377FE6, circle outline, idle face, on a white tile. app-icon.svg is written as text; Chromium
-// renders the PNG files from the same drawing. Run it only to change the artwork, then put the new sha256
+// apps): blue #377FE6, circle outline, idle face, on a transparent background (owner 2026-11-29: 「favicon圖例都要
+//去用去背的」). The iPhone icon keeps a white square: iOS fills transparent pixels of a home screen icon with
+// black. app-icon.svg is written as text; Chromium renders the PNG files from the same drawing. Run it only to change the artwork, then put the new sha256
 // values in image/rootfs/opt/woowtechbot-podman/brand.cjs and image/brand/README.md.
 //   PLAYWRIGHT_CORE=<playwright-core directory> CHROME=<chromium binary> node image/brand/make-icons.mjs
 import { writeFileSync } from 'node:fs';
@@ -23,11 +24,13 @@ const HELMET = [
   `<path d="M29 40q3 2.4 6 0" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`,
 ].join('');
 
-// rx 112 is the corner of the earlier woowtech bot tile. The iPhone icon has square corners: iOS rounds it.
-const icon = rx => '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">'
-  + '<!-- woowtechbot app icon: the bubble helmet of the bot avatars (blue #377FE6, circle, idle) on a white tile. -->'
-  + `<rect width="512" height="512"${rx ? ` rx="${rx}"` : ''} fill="#FFFFFF"/>`
-  + `<g transform="translate(256 256) scale(7.2) translate(-32 -34)">${HELMET}</g></svg>\n`;
+// Without a tile the helmet (56.5 units across, its edge included) fills 90 % of the icon. The iPhone icon is a
+// white square with the helmet at 7.2, as before: iOS rounds the corners itself.
+const svg = (inner, scale) => '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">'
+  + `<!-- woowtechbot app icon: the bubble helmet of the bot avatars (blue #377FE6, circle, idle). -->${inner}`
+  + `<g transform="translate(256 256) scale(${scale}) translate(-32 -34)">${HELMET}</g></svg>\n`;
+const transparent = svg('', 8.2);
+const iphone = svg('<rect width="512" height="512" fill="#FFFFFF"/>', 7.2);
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
@@ -41,10 +44,10 @@ async function png(svg, size, file, opaque) {
   await page.close();
 }
 try {
-  writeFileSync(dir + 'app-icon.svg', icon(112));
-  await png(icon(112), 192, 'app-icon-192.png', false);
-  await png(icon(112), 512, 'app-icon-512.png', false);
-  await png(icon(0), 180, 'apple-touch-icon.png', true);
+  writeFileSync(dir + 'app-icon.svg', transparent);
+  await png(transparent, 192, 'app-icon-192.png', false);
+  await png(transparent, 512, 'app-icon-512.png', false);
+  await png(iphone, 180, 'apple-touch-icon.png', true);
 } finally {
   await browser.close();
 }

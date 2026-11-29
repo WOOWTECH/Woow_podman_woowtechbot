@@ -1,0 +1,32 @@
+{
+ "schema": "woowtech.podman.rc26-2-deployed.v1",
+ "recordedAtUtc": "2026-11-29T10:36:00Z",
+ "scope": "The formal Podman instance moved from 0.1.7-rc.26-1 to 0.1.7-rc.26-2: transparent bubble helmet web app icons, iPhone icon unchanged. One restart; no phone or model event was sent.",
+ "ownerWords": [
+  "favicon圖例都要去用去背的",
+  "像網站上面的",
+  "換正式站"
+ ],
+ "image": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.26-2",
+  "imageId": "52cdf4022764f83ad7d1047f7e519b580810c3caccfbf2fa8e0f422d7c1dd6ee",
+  "base": "ghcr.io/woowtech/amd64-woowtechbot@sha256:db5a71e1a3e175dca72c1c3df097ac566cdbfead5d11302e448da1962baed734 (HA rc.26, unchanged)",
+  "commit": "e2f3893"
+ },
+ "candidate": "docs/validation/podman-rc26-2-transparent-icons-candidate-20261129.json",
+ "deployment": {
+  "command": "scripts/install.sh (settings unchanged; the model gateway stays off)",
+  "idleBeforeSwitch": "no bot busy and no message for 3 minutes",
+  "restartedAtLocal": "2026-11-29 18:32:45 +08",
+  "installSeconds": 6.9,
+  "service": "active, NRestarts 0, healthy",
+  "botsBeforeAfter": "identical (2 bots)",
+  "devicesBeforeAfter": "identical (5 sessions)",
+  "smoke": "tests/smoke.sh --no-pairing 21/21 (bubble helmet icons at v=72a72a6a16cb)",
+  "public": "scripts/check-public.sh 20/20 (the transparent icons arrive through Cloudflare at v=72a72a6a16cb)",
+  "rollbackImageKept": "localhost/woowtechbot-podman:0.1.7-rc.26-1"
+ },
+ "limits": [
+  "A tab open before the switch shows the old icon until it is reloaded; a phone home screen icon added earlier changes only after it is removed and added again."
+ ]
+}

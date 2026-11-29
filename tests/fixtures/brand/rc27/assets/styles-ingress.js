@@ -1,0 +1,1 @@
+const eS=/^\/api\/hassio_ingress\/[A-Za-z0-9_-]+(?=\/|$)/,tS=/^(?:\/api(?:\/|$)|\/vps-viewer(?:\/|$)|\/\.well-known\/openmausbot(?:\/|$)|\/assets(?:\/|$)|\/(?:app-icon\.svg|app-icon-(?:192|512)\.png|apple-touch-icon\.png|manifest\.webmanifest|novnc-NOTICE\.txt)(?=[?#]|$))/,ti=()=>location.pathname.match(eS)?.[0]??"";

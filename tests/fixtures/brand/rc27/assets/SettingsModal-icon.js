@@ -1,0 +1,1 @@
+function gr({size:s}){return e.jsxs("span",{className:"relative shrink-0",style:{width:s,height:s},children:[e.jsx("img",{src:ul("/app-icon.svg?v=72a72a6a16cb"),alt:"",width:s,height:s,className:"rounded-[6px]"
