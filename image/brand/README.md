@@ -15,6 +15,7 @@ these files.
 | apple-touch-icon.png | 7250 | 0316ef5e3ec4d9b1d3ddf66b843834eee9a16795225aa4d72e59c532fb9d3a7f | iPhone and iPad home screen (square corners: iOS rounds them) |
 
 Up to 0.1.7-rc.25-1 this edition served the woowtech bot icons of the PaaS edition: a woowtech blue #6183FC
-tile with the Material Design Icons "robot-happy" glyph. The HA base (rc.25) still serves them. Copies are in
-`tests/fixtures/brand/paas-icons`, and brand.cjs pins their sha256 as the only base icons it replaces. When
-HA and PaaS ship these same four files, brand.cjs finds them in the base and only checks.
+tile with the Material Design Icons "robot-happy" glyph. HA 0.1.7-rc.26 took these four files byte for byte
+(and redrew its add-on store icon.png and logo.png from the same drawing), so on the rc.26 base brand.cjs finds
+them in place and only checks. The PaaS icons are kept in `tests/fixtures/brand/paas-icons`; brand.cjs pins
+their sha256 as the only base icons it would replace.

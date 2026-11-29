@@ -2,7 +2,8 @@
 // node --test tests/: brand.cjs on a copy of the base image's web app files. tests/fixtures/brand/rc25 holds
 // index.html, rail.html and the web manifest of ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.25, plus the
 // pieces of its scripts that ask for the icon (About, settings) or only name it (the HA ingress address
-// rule). tests/fixtures/brand/paas-icons are the woowtech bot icons that base serves.
+// rule). tests/fixtures/brand/paas-icons are the woowtech bot icons that base serves. tests/fixtures/brand/rc26
+// holds the same pages and script pieces of 0.1.7-rc.26, which ships the bubble helmet icons itself.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
@@ -15,6 +16,7 @@ const dir = path.join(__dirname, '..', 'image', 'rootfs', 'opt', 'woowtechbot-po
 const script = path.join(dir, 'brand.cjs');
 const icons = path.join(dir, 'brand');
 const rc25 = path.join(__dirname, 'fixtures', 'brand', 'rc25');
+const rc26 = path.join(__dirname, 'fixtures', 'brand', 'rc26');
 const paas = path.join(__dirname, 'fixtures', 'brand', 'paas-icons');
 const { ICONS, BASE_ICONS } = require(script);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wtb-brand-'));
@@ -103,6 +105,25 @@ test('a base that already serves the bubble helmet icons is only checked', () =>
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /already in place/);
   assert.deepEqual(snapshot(again), shipped);
+});
+
+test('the real rc.26 base already serves the bubble helmet icons: checked, nothing written', () => {
+  const d = path.join(tmp, String(n++));
+  fs.mkdirSync(path.join(d, 'assets'), { recursive: true });
+  for (const file of TEXTS) fs.copyFileSync(path.join(rc26, file), path.join(d, file));
+  for (const file of Object.keys(ICONS)) fs.copyFileSync(path.join(icons, file), path.join(d, file));
+  const before = snapshot(d);
+  assert.equal(run('--check', d).status, 0);
+  const r = run(d);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /bubble helmet icons already in place \(7 addresses\)/);
+  assert.deepEqual(snapshot(d), before);
+  const applied = base();
+  assert.equal(run(applied).status, 0);
+  for (const file of ['index.html', 'manifest.webmanifest']) {
+    const strip = text => text.replace(/assets\/[A-Za-z]+-[A-Za-z0-9_-]+\.(js|css)/g, 'assets/X');
+    assert.equal(strip(read(applied, file)), strip(read(rc26, file)), `${file}: rc.25 + brand.cjs equals rc.26`);
+  }
 });
 
 test('--check fails on the base as shipped and names the icon', () => {

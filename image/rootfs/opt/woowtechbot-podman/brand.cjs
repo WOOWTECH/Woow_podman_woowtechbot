@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 // brand.cjs: the web app's icons are the bubble helmet of the bot avatars (patch 0019 of the HA add-on),
-// drawn by image/brand/make-icons.mjs. The HA add-on base still serves the woowtech bot icons of the PaaS
-// edition (blue tile, robot), so while the image is built this script:
+// drawn by image/brand/make-icons.mjs. HA ships these same files since 0.1.7-rc.26; rc.25 and older serve the
+// woowtech bot icons of the PaaS edition (blue tile, robot). While the image is built this script:
 //   - checks that each icon in /app/dist/ is that PaaS one or already the bubble helmet one, so a base with
 //     other icons stops the build instead of reaching the host;
 //   - copies the bubble helmet icons of /opt/woowtechbot-podman/brand over them;

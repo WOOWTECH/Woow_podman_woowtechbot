@@ -3,7 +3,14 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
-## 0.1.7-rc.25-2 (local candidate)
+## 0.1.7-rc.26-1 (local candidate)
+
+- Pin the HA rc.26 linux/amd64 GHCR manifest digest. HA rc.26 changes only the web app front end: its four icons
+  are the bubble helmet files below, byte for byte, with the same ?v= addresses, so `brand.cjs` only checks them
+  (brand: bubble helmet icons already in place). Outside /app/dist the image is the same as rc.25.
+- rc.25-2 (below) was a local candidate only and never ran on the formal instance.
+
+## 0.1.7-rc.25-2 (local candidate, superseded by rc.26-1)
 
 - The web app's icons are the bubble helmet of the bot avatars (patch 0019): blue #377FE6, circle outline,
   idle face, on a white tile. They show in the browser tab, About, settings, the web manifest (Android home
