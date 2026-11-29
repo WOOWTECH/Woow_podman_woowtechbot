@@ -3,6 +3,16 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.7-rc.25-1 (local candidate)
+
+- Pin the HA rc.25 linux/amd64 GHCR manifest digest. HA rc.25 carries the shared patches 0019 (bubble-helmet
+  avatars, the owner's 2026-11-29 decisions) and 0020 (458 Traditional Chinese strings). No Podman code changes:
+  the entry, pairing, health and brand layers are the same as rc.23-1.
+- See `docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json` for the image, the cold backup, the
+  isolated data clone and the browser acceptance against the avatar spec.
+- Installed on the formal instance on 2026-11-29 (one restart, 17 s); see
+  `docs/validation/podman-rc25-1-deployed-20261129.json`.
+
 ## 0.1.7-rc.23-1 (local candidate)
 
 - Pin the authenticated HA rc.23 linux/amd64 GHCR manifest digest and build the Podman entry layer
