@@ -21,4 +21,5 @@ Earlier icons, the only ones brand.cjs replaces (their sha256 are pinned there):
   Material Design Icons "robot-happy" glyph (`tests/fixtures/brand/paas-icons`);
 - 0.1.7-rc.26-1, the HA rc.26 base: the same helmet on a white rounded tile (`tests/fixtures/brand/tile-icons`);
   its iPhone icon is the current one.
-When HA and PaaS ship these four files, brand.cjs finds them in the base and only checks.
+HA ships these four files since 0.1.7-rc.27 (its store icon.png and logo.png are drawn from the same SVG), so
+on the pinned rc.27 base brand.cjs finds them in place and only checks.

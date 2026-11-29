@@ -3,6 +3,13 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.7-rc.27-1 (local candidate)
+
+- Pin the HA rc.27 linux/amd64 GHCR manifest digest. HA rc.27 ships the transparent icons of rc.26-2 byte for byte
+  (web manifest included), so `brand.cjs` only checks them (already in place, 7 addresses). Outside /app/dist the
+  image equals rc.26. The rc.27 pages and script pieces become test fixtures; rc.25 and rc.26 bases end up with
+  the same pages. See `docs/validation/podman-rc27-1-candidate-20261129.json`.
+
 ## 0.1.7-rc.26-2 (local candidate)
 
 - The web app icons lose their white tile (owner, 2026-11-29: 「favicon圖例都要去用去背的」「像網站上面的」): the

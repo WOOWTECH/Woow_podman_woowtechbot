@@ -2,9 +2,9 @@
 'use strict';
 // brand.cjs: the web app's icons are the bubble helmet of the bot avatars (patch 0019 of the HA add-on) on a
 // transparent background, as the avatars are drawn on the site; the iPhone icon keeps a white square (iOS
-// fills transparent pixels with black). image/brand/make-icons.mjs draws them. Earlier bases serve earlier
-// icons: HA 0.1.7-rc.26 the same helmet on a white tile, rc.25 and older the woowtech bot icons of the PaaS
-// edition (blue tile, robot). While the image is built this script:
+// fills transparent pixels with black). image/brand/make-icons.mjs draws them; HA ships the same files since
+// 0.1.7-rc.27. Earlier bases serve earlier icons: HA rc.26 the same helmet on a white tile, rc.25 and older the
+// woowtech bot icons of the PaaS edition (blue tile, robot). While the image is built this script:
 //   - checks that each icon in /app/dist/ is one of those earlier ones or already the current one, so a base
 //     with other icons stops the build instead of reaching the host;
 //   - copies the bubble helmet icons of /opt/woowtechbot-podman/brand over them;

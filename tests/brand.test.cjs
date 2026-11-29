@@ -4,7 +4,8 @@
 // pieces of its scripts that ask for the icon (About, settings) or only name it (the HA ingress address
 // rule). tests/fixtures/brand/paas-icons are the woowtech bot icons that base serves. tests/fixtures/brand/rc26
 // holds the same pages and script pieces of 0.1.7-rc.26, which serves the helmet on a white tile
-// (tests/fixtures/brand/tile-icons; its iPhone icon is the current one).
+// (tests/fixtures/brand/tile-icons; its iPhone icon is the current one). tests/fixtures/brand/rc27 holds the same
+// pieces of 0.1.7-rc.27, which ships the current transparent icons itself.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
@@ -18,6 +19,7 @@ const script = path.join(dir, 'brand.cjs');
 const icons = path.join(dir, 'brand');
 const rc25 = path.join(__dirname, 'fixtures', 'brand', 'rc25');
 const rc26 = path.join(__dirname, 'fixtures', 'brand', 'rc26');
+const rc27 = path.join(__dirname, 'fixtures', 'brand', 'rc27');
 const paas = path.join(__dirname, 'fixtures', 'brand', 'paas-icons');
 const tile = path.join(__dirname, 'fixtures', 'brand', 'tile-icons');
 const TILE = ['app-icon.svg', 'app-icon-192.png', 'app-icon-512.png'];
@@ -144,6 +146,25 @@ test('applies to the real rc.26 base: the three tile icons and their addresses, 
   const strip = text => text.replace(/assets\/[A-Za-z]+-[A-Za-z0-9_-]+\.(js|css)/g, 'assets/X');
   for (const file of ['index.html', 'manifest.webmanifest']) {
     assert.equal(strip(read(from25, file)), strip(read(d, file)), `${file}: rc.25 and rc.26 end up the same`);
+  }
+});
+
+test('the real rc.27 base ships the transparent icons: checked, nothing written, same pages as rc.25 and rc.26 give', () => {
+  const d = path.join(tmp, String(n++));
+  fs.mkdirSync(path.join(d, 'assets'), { recursive: true });
+  for (const file of TEXTS) fs.copyFileSync(path.join(rc27, file), path.join(d, file));
+  for (const file of Object.keys(ICONS)) fs.copyFileSync(path.join(icons, file), path.join(d, file));
+  const before = snapshot(d);
+  assert.equal(run('--check', d).status, 0);
+  const r = run(d);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /bubble helmet icons already in place \(7 addresses\)/);
+  assert.deepEqual(snapshot(d), before);
+  const strip = text => text.replace(/assets\/[A-Za-z]+-[A-Za-z0-9_-]+\.(js|css)/g, 'assets/X');
+  for (const make of [base, base26]) {
+    const applied = make();
+    assert.equal(run(applied).status, 0);
+    for (const file of ['index.html', 'manifest.webmanifest']) assert.equal(strip(read(applied, file)), strip(read(rc27, file)), `${file}`);
   }
 });
 
