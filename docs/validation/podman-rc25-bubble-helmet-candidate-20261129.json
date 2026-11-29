@@ -1,0 +1,128 @@
+{
+ "schema": "woowtech.podman.rc25-bubble-helmet-candidate.v1",
+ "recordedAtUtc": "2026-11-29T00:45:00Z",
+ "scope": "Podman rc.25-1 derived image on the HA rc.25 GHCR digest: repo tests, throwaway-container suites, a cold backup of the formal instance, and a network-isolated data clone walked in real Chromium. The formal instance was not upgraded by these checks; no phone or model event was sent.",
+ "source": {
+  "haImageTag": "ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.25",
+  "haManifestDigest": "sha256:4f94cf2e68875c434e4861f638c904bd825c8bf01255fce9134a61e41fed6131",
+  "haConfigDigestAndImageId": "sha256:a47e0da86ed2ded26c102c025419fb32cbbaea0460151476d65f5a797f2b5010",
+  "haManifestKind": "single-architecture Docker schema2 manifest, 47 layers",
+  "authenticatedGhcrPull": "pass; tag and digest resolve to the same manifest",
+  "haPullRequest": "WOOWTECH/Woow_ha_woowtechbot_add_on#34 (open at check time), head b40fd36a8e",
+  "sharedPatches": {
+   "0019-bubble-helmet-avatar.patch": "sha256:2666de0a7cb5c93a64b1f1abadafaa3ec2e8e3a069cda1c1685c074e06d63290",
+   "0020-zh-tw-translations.patch": "sha256:87129d6322acdc3952168b3be475f56a26a4cbbf471e13cc3942ee6ff07813df"
+  },
+  "paasCopyOfPatchesOnGithubAtCheck": "not yet visible on WOOWTECH/paas-odoo-ci (no branch or main commit with 0019/0020)",
+  "addonFilesChangedSinceRc23": "launcher.cjs (rc.24 server name); android-push-settings.cjs byte-identical to the repo fixture"
+ },
+ "derivedImage": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.25-1",
+  "imageId": "sha256:cd502e89ddbaf6e2e5a9e6d78bbea21113f705c746e9779619966c55ed8a96c9",
+  "baseLabelMatchesPinnedHaDigest": true,
+  "entrySelfTest": "pass (build step)",
+  "brandCheck": "pass (build step; icons already in place)",
+  "registryPublished": false
+ },
+ "repoChecks": {
+  "nodeTests": "47/47",
+  "cjsSyntax": "pass",
+  "quadletDryRun": "4 variants, 0 failed",
+  "libVersion": "quadlet-lib 1.8.0 released",
+  "lockRelease": "5/5",
+  "libManifest": "pass",
+  "pythonCockpitHelper": "15/15",
+  "pythonBackupTar": "7/7"
+ },
+ "imageSuites": {
+  "runtime": "pass (healthy, gateways 8093/8094, unpaired 403, forged ingress 403, oom false)",
+  "public": "21/21 against the local tunnel stand-in; the broken set-up is rejected",
+  "haSuites": "28/28 (HA add-on 0.1.7-rc.25 checkout b40fd36: toolchain, published apps both modes, sign-in, llm-gw)"
+ },
+ "translation": {
+  "approvedDraftSha256": "cd82f00229c96b30a19333b264029d65f1d27ea28588b4bf9839ba6b6373999f",
+  "approvedKeys": 458,
+  "inBuiltZhTwLocale": "458/458 present and identical",
+  "twelfthColourLabel": "mascotColor.pearl / mascot.color.pearl = 珍珠白 in zh-TW (en: Pearl white); the editor shows no 鉻色"
+ },
+ "preUpgradeBackup": {
+  "directory": "backup-20261129-001204",
+  "format": "woowtechbot-cold-v1",
+  "version": "0.1.7-rc.23-1",
+  "createdAtUtc": "2026-11-29T00:12:07Z",
+  "formalStopSeconds": 15,
+  "sha256sumsFileSha256": "5b000b3ab9ee093b02eadcbb92d9664ec50f8cf49fbc86a5f5b36b751620722c",
+  "checksums": "pass",
+  "restoreVerifyOnlyFromMatchingRc23Worktree": "pass",
+  "directoryMode": "0700",
+  "secretValuesExported": false
+ },
+ "isolatedDataClone": {
+  "network": "none; inside its namespace only a dummy interface (192.0.2.10/24, no route) so Chromium reports online, and a TLS stand-in for the tunnel on 127.0.0.1:443 (public host name, X-Forwarded-Proto https, as tests/public.sh does)",
+  "image": "localhost/woowtechbot-podman:0.1.7-rc.25-1",
+  "healthyAfterSeconds": 10,
+  "oomKilled": false,
+  "restartCount": 0,
+  "serverName": "woowtechbot-openclaw",
+  "originalBots": [
+   {
+    "id": "5f51f80d",
+    "name": "Podman 實測 516b0108",
+    "color": "purple",
+    "mascotBody": "cursor",
+    "mascotFaceColor": null,
+    "mascotExpression": null,
+    "avatarCrop": null
+   },
+   {
+    "id": "4407a894",
+    "name": "woowtechbot",
+    "color": "cyan",
+    "mascotBody": "circle",
+    "mascotFaceColor": null,
+    "mascotExpression": null,
+    "avatarCrop": "mascot"
+   }
+  ],
+  "databaseRowCountsVersusFormal": "equal for every table except messages +5 and thread_state +5, the welcome messages of the walk's own throwaway bots",
+  "pushRecord": {
+   "devices": 3,
+   "originalRegistrationId": "b2da04c9",
+   "revision": 1,
+   "state": "registered",
+   "pendingJobs": 0,
+   "sameAsFormal": true
+  },
+  "directHttpLoopbackNote": "Cookie writes from http://127.0.0.1:8080 are refused as cross-origin (the same-origin rule compares Origin with the forwarded scheme and Host); the formal instance is used over https through the tunnel, which the TLS stand-in reproduces."
+ },
+ "browserAcceptance": {
+  "browser": "Chromium 145 (Playwright chromium-1208), headless, zh-TW, light and dark",
+  "spec": "owner bubble-helmet spec with the 2026-11-29 decisions; golden renderer spec.mjs sha256 0ba32daf2dc699604d169e2fa0d33fb081549c0fbd35c07e82a3c34ce8bf75dd",
+  "checksPassed": 69,
+  "checksTotal": 69,
+  "pixelComparison": {
+   "compared": 257,
+   "identical": 257,
+   "worst": [],
+   "maxChannelDiff": 0
+  },
+  "covered": [
+   "existing bots: the chief (cyan, circle, features by default) is drawn with white features; the test bot keeps its rounded-square outline; chat avatars without a saved expression are idle",
+   "a new bot gets the circle outline, no expression, no face colour and one of the twelve colours",
+   "the editor offers 12 colours with 珍珠白 last (pearl swatch with a silver ring), 10 outline buttons named as the spec, 10 expressions named as the spec",
+   "each of the 12 colours, 10 outlines, 10 expressions, white and black features: PATCH 200, saved, and every avatar of the bot (list, chat, panel) plus the 10 outline buttons redrawn",
+   "pearl white: fill #E6E8EC, bubble edge and outside marks #A8ADB4, default features #111111",
+   "a saved look (pearl star, black features, proud) survives a reload",
+   "reset gives circle, green, no expression, features by default; the 五官 row then reads 依身體預設",
+   "features by default: orange and cyan white, yellow, silver and pearl #111111, green white",
+   "every helmet clipped to its 64x64 box (overflow hidden)"
+  ],
+  "httpErrorsAfterSignIn": [],
+  "pageExceptions": [],
+  "unchangedBehaviourNoted": "white/black feature buttons do not toggle back to the default; reset does (same as rc.23)"
+ },
+ "limits": [
+  "Room avatars were not walked: the clone holds no rooms. HA's acceptance covered rooms.",
+  "The formal instance upgrade is recorded separately after it happens."
+ ]
+}

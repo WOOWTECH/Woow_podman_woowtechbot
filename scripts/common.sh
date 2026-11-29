@@ -17,9 +17,9 @@ CONTAINERS=("woowtechbot:woowtechbot.service" "woowtechbot-tunnel:woowtechbot-tu
 # every credential of this app is a podman secret (scripts/secret.sh).
 ENV_CREDENTIAL_ALLOW=''
 # The HA add-on image this edition runs, pinned by its linux/amd64 manifest digest. It is the
-# image of WOOWTECH/Woow_ha_woowtechbot_add_on 0.1.7-rc.23; update both lines together.
-WTB_BASE_TAG=ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.23
-WTB_BASE_IMAGE=ghcr.io/woowtech/amd64-woowtechbot@sha256:141b49b5f31db33e4b5de01b910dcb74ba4cef6deeae388f4da75be203451912
+# image of WOOWTECH/Woow_ha_woowtechbot_add_on 0.1.7-rc.25; update both lines together.
+WTB_BASE_TAG=ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.25
+WTB_BASE_IMAGE=ghcr.io/woowtech/amd64-woowtechbot@sha256:4f94cf2e68875c434e4861f638c904bd825c8bf01255fce9134a61e41fed6131
 # the local image: one tag per repo VERSION, so an upgrade keeps the previous image for rollback
 WTB_VERSION=$(cat "$REPO/VERSION")
 WTB_IMAGE=localhost/woowtechbot-podman:$WTB_VERSION
