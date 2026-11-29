@@ -1,0 +1,83 @@
+{
+ "schema": "woowtech.podman.rc25-deployment.v1",
+ "recordedAtUtc": "2026-11-29T04:35:00Z",
+ "scope": "Podman rc.25-1 installed on the formal instance on the owner's word (換正式站); read-only checks afterwards; no phone or model event sent",
+ "source": {
+  "haImageTag": "ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.25",
+  "haManifestDigest": "sha256:4f94cf2e68875c434e4861f638c904bd825c8bf01255fce9134a61e41fed6131",
+  "haConfigDigestAndImageId": "sha256:a47e0da86ed2ded26c102c025419fb32cbbaea0460151476d65f5a797f2b5010",
+  "haPullRequest": "WOOWTECH/Woow_ha_woowtechbot_add_on#34, merged 2026-11-29T00:18:48Z (5b5778d5c5)",
+  "candidateRecord": "docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json"
+ },
+ "derivedImage": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.25-1",
+  "imageId": "sha256:cd502e89ddbaf6e2e5a9e6d78bbea21113f705c746e9779619966c55ed8a96c9",
+  "registryPublished": false
+ },
+ "preUpgradeBackup": {
+  "directory": "backup-20261129-001204",
+  "version": "0.1.7-rc.23-1",
+  "checksums": "pass",
+  "restoreVerifyOnly": "pass",
+  "liveDataUnchangedBetweenBackupAndUpgrade": "row counts of messages.db and runtime.db identical, no non-health log lines in the hour before the upgrade"
+ },
+ "upgrade": {
+  "command": "scripts/install.sh at bd41856",
+  "startedAtUtc": "2026-11-29T04:23:26Z",
+  "containerStartedAtUtc": "2026-11-29T04:23:38Z",
+  "installSeconds": 17,
+  "changedFiles": [
+   "woowtechbot.container (Image= line)"
+  ],
+  "restartedUnits": [
+   "woowtechbot.service"
+  ],
+  "previousImageKeptForRollback": "localhost/woowtechbot-podman:0.1.7-rc.23-1 (sha256:37164bef2109c2f5db1ff26ebbb092d66c541394d563c3aa5904e648b29a25ee)"
+ },
+ "formalRuntime": {
+  "origin": "https://woowtechbot-openclaw.woowtech.io",
+  "service": "active, running, NRestarts 0",
+  "container": "running, healthy",
+  "oomKilled": false,
+  "installedImageIdMatchesDerivedImage": true,
+  "noPairingSmoke": "21 passed, 0 failed",
+  "checkPublic": "20 passed, 0 failed",
+  "serverName": "woowtechbot-openclaw",
+  "engines": 4,
+  "signedInDevices": 6,
+  "pendingCodes": 0,
+  "dataRowCountsBeforeAndAfter": "identical",
+  "pushRecord": {
+   "devices": 3,
+   "originalRegistrationId": "b2da04c9",
+   "revision": 1,
+   "state": "registered",
+   "pendingJobs": 0,
+   "unchanged": true
+  },
+  "startupLog": "one GET /api/version cancelled by its client after 1.1 s while the server started (logged as ECONNRESET); no other warnings or errors"
+ },
+ "publicFrontEnd": {
+  "filesInImageDist": 287,
+  "fetchedThroughPublicAddress": 287,
+  "byteIdentical": 285,
+  "different": "index.html and rail.html: only Cloudflare's injected challenge-platform script before </body>; the local entrance serves both byte-identical to the image"
+ },
+ "liveBrowserCheck": {
+  "browser": "Chromium 145 headless, zh-TW, through the public address (Cloudflare)",
+  "signIn": "one one-time browser code; home page only, nothing clicked",
+  "checks": "9/9",
+  "helmets": [
+   "woowtechbot (chief) 56px: circle, idle, cyan #0EA5C6, features white #FFFFFF (was black on rc.23)",
+   "Podman 實測 516b0108 42px and 24px: rounded square (cursor), idle, purple #8057C8, features white"
+  ],
+  "pixelIdenticalToSpec": "3/3",
+  "signOut": "logout 200, session afterwards 403",
+  "pageExceptions": 0,
+  "httpErrorsWhileSignedIn": 0
+ },
+ "limits": [
+  "No phone push or model request was sent (all phone events stay on hold); the push record and relay settings are unchanged.",
+  "Rooms were not checked on the formal instance: it has none."
+ ]
+}

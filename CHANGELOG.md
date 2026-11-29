@@ -10,6 +10,8 @@ the revision of this repo's packaging on it.
   the entry, pairing, health and brand layers are the same as rc.23-1.
 - See `docs/validation/podman-rc25-bubble-helmet-candidate-20261129.json` for the image, the cold backup, the
   isolated data clone and the browser acceptance against the avatar spec.
+- Installed on the formal instance on 2026-11-29 (one restart, 17 s); see
+  `docs/validation/podman-rc25-1-deployed-20261129.json`.
 
 ## 0.1.7-rc.23-1 (local candidate)
 
