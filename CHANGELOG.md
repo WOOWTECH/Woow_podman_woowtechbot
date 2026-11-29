@@ -9,6 +9,9 @@ the revision of this repo's packaging on it.
   are the bubble helmet files below, byte for byte, with the same ?v= addresses, so `brand.cjs` only checks them
   (brand: bubble helmet icons already in place). Outside /app/dist the image is the same as rc.25.
 - rc.25-2 (below) was a local candidate only and never ran on the formal instance.
+- Installed on the formal instance on 2026-11-29 17:10 +08 (one restart, 7.5 s) with `WTB_LLM_GW_ENABLED=false`:
+  the in-container model gateway left on since the 2026-11-26 test is off again, as on HA and PaaS. See
+  `docs/validation/podman-rc26-1-deployed-20261129.json`.
 
 ## 0.1.7-rc.25-2 (local candidate, superseded by rc.26-1)
 
