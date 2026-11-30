@@ -3,6 +3,12 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.7-rc.27-2
+
+- Use woowtech brand blue #6183FC for the shared bubble helmet web and iPhone icons. Transparent backgrounds and the 25% bubble are preserved; PaaS and HA use the same bytes.
+- Add the same transparent icon to the Cockpit page heading and favicon; install it with the page.
+- Accept and upgrade the earlier transparent blue icons from HA rc.27, including their content-versioned URLs.
+
 ## 0.1.7-rc.27-1 (local candidate)
 
 - Pin the HA rc.27 linux/amd64 GHCR manifest digest. HA rc.27 ships the transparent icons of rc.26-2 byte for byte
