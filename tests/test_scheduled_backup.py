@@ -27,6 +27,7 @@ ql_warn() { echo "$*" >&2; }
         (scripts / 'common.sh').write_text('APP=woowtechbot\nWTB_IMAGE=expected-image\nBACKUP_ROOT="$TEST_ROOT/backups"\n')
         (scripts / 'backup.sh').write_text('''#!/bin/bash
 echo backup >> "$TEST_ROOT/calls"
+[[ ${BACKUP_EXIT:-0} == 0 ]] || exit "$BACKUP_EXIT"
 mkdir -p "$TEST_ROOT/backups/backup-fixture"
 printf '%s\\n' "$TEST_ROOT/backups/backup-fixture"
 ''')
@@ -96,6 +97,12 @@ global.fetch = async () => {
         result = self.run_job(VERIFY_EXIT='1')
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls(), ['backup', 'verify'])
+
+    def test_backup_failure_never_reports_verified(self):
+        result = self.run_job(BACKUP_EXIT='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), ['backup'])
+        self.assertNotIn('scheduled backup verified', result.stderr)
 
     def test_check_only_does_not_back_up(self):
         result = self.run_job('--check-only')
