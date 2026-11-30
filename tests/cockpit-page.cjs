@@ -121,6 +121,38 @@ const says = (frame, id, pattern, timeout = 90000) =>
     check((await text(frame, 'fact-public')) === 'https://bot.lab.example', 'public address');
     check((await frame.locator('#open-bot').getAttribute('href')) === 'https://bot.lab.example/', 'open link');
     step('administrative access on: the status loads by itself', `${await text(frame, 'fact-version')}; ${await text(frame, 'fact-engines')}`);
+    // Exercise the real Cockpit channel, privilege elevation and rootless Podman using only fixture data.
+    const botStart = bot(['podman', 'inspect', '--format', '{{.State.StartedAt}}', 'woowtechbot']).out.trim();
+    check(Boolean(botStart), 'could not read fixture bot start time');
+    await frame.locator('#mail-load').click();
+    await shown(frame, 'mail-form');
+    const token = 'wtbha1.' + '12345678-1234-1234-1234-123456789abc.' + 'a'.repeat(43);
+    const beforeInvalid = bot(['cat', '/home/botowner/.config/woowtechbot/woowtechbot.env']).out;
+    await frame.locator('#mail-admin').fill('fixture@example.test');
+    await frame.locator('#mail-url').fill('http://mail.example.test/api/woowtechbot/signin-mail');
+    await frame.locator('#mail-token').fill(token);
+    await frame.locator('#mail-save').click();
+    await frame.locator('#mail-save:not(:disabled)').waitFor({ timeout: 30000 });
+    check((await text(frame, 'mail-message')).includes('HTTPS'), 'unsafe mail endpoint was not rejected');
+    check(bot(['cat', '/home/botowner/.config/woowtechbot/woowtechbot.env']).out === beforeInvalid, 'invalid endpoint changed settings');
+    await frame.locator('#mail-url').fill('https://mail.example.test/api/woowtechbot/signin-mail');
+    await frame.locator('#mail-token').fill(token);
+    await frame.locator('#mail-save').click();
+    await says(frame, 'mail-message', /設定已儲存，服務尚未重啟/);
+    check(await frame.locator('#mail-token').inputValue() === '', 'saved mail secret remained in the form');
+    check(bot(['podman', 'secret', 'exists', 'woowtechbot-signin-relay-token']).status === 0, 'mail secret missing');
+    const env = bot(['cat', '/home/botowner/.config/woowtechbot/woowtechbot.env']).out;
+    check(env.includes('WTB_FIRST_ADMIN_EMAIL=fixture@example.test') && !env.includes(token), 'mail settings or secret storage');
+    await frame.locator('#mail-load').click();
+    await says(frame, 'mail-token-help', /已設定權杖/);
+    await frame.locator('#mail-load:not(:disabled)').waitFor();
+    check(await frame.locator('#mail-token').inputValue() === '', 'secret returned on read');
+    await frame.locator('#mail-save').click();
+    await frame.locator('#mail-save:not(:disabled)').waitFor({ timeout: 30000 });
+    check((await text(frame, 'mail-message')).includes('設定已儲存，服務尚未重啟'), `mail save: ${await text(frame, 'mail-message')}`);
+    check(bot(['podman', 'secret', 'exists', 'woowtechbot-signin-relay-token']).status === 0, 'blank token removed existing secret');
+    check(bot(['podman', 'inspect', '--format', '{{.State.StartedAt}}', 'woowtechbot']).out.trim() === botStart, 'saving restarted the bot');
+    step('mail settings: real Cockpit channel, secret storage, reload and preserve', 'PASS');
     await page.screenshot({ path: path.join(shots, 'status.png'), fullPage: true });
 
     await frame.locator('#browser-generate').click();

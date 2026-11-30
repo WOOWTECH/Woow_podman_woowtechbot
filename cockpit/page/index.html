@@ -50,6 +50,26 @@
         <div class="button-group"><button type="button" id="open-services" hidden>在「服務管理」查看日誌或重新啟動</button></div>
       </section>
 
+      <section class="card" aria-labelledby="mail-heading">
+        <div class="card-heading"><h2 id="mail-heading">Email 登入設定</h2></div>
+        <p class="small muted">設定登入驗證碼寄送方式。這些欄位與 HA 外掛相同；備份失敗通知需另外設定。</p>
+        <button type="button" id="mail-load">讀取登入信設定</button>
+        <form id="mail-form" class="mail-form" hidden>
+          <label for="mail-admin">首位管理員 email</label>
+          <input id="mail-admin" type="email" autocomplete="off" placeholder="admin@example.com">
+          <p class="small muted">只在首次尚無管理員時初始化；之後請在 woowtechbot 管理成員。填入信箱不會自動寄信或修改現有管理員。</p>
+          <label for="mail-url">公司登入信代寄網址</label>
+          <input id="mail-url" type="url" autocomplete="off" placeholder="https://example.com/api/woowtechbot/signin-mail">
+          <p class="small muted">使用 HTTPS，並與這台 Podman 的專用代寄權杖一起設定。</p>
+          <label for="mail-token">公司登入信專用權杖</label>
+          <input id="mail-token" type="password" autocomplete="new-password" spellcheck="false">
+          <p id="mail-token-help" class="small muted"></p>
+          <div class="button-group"><button id="mail-save" type="submit" class="primary">儲存設定</button></div>
+          <p class="small muted">儲存後需在適當時間重新套用並重啟服務；儲存本身不會中斷對話或立即寄信。</p>
+        </form>
+        <p id="mail-message" role="status" aria-live="polite"></p>
+      </section>
+
       <div class="pair-grid">
         <section class="card" id="browser-card" aria-labelledby="browser-heading">
           <div class="card-heading"><h2 id="browser-heading">瀏覽器配對</h2><span id="browser-badge" class="badge">尚未產生</span></div>

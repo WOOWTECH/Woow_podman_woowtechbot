@@ -9,8 +9,8 @@
 # The page is listed under Tools for the members of GROUP (default sudo, or wheel where there is no
 # sudo group) and works only while Cockpit's administrative access is on, as the HA page works only
 # for HA administrators. Its root helper runs podman as ACCOUNT, the account that runs the bot
-# (default: the owner of this checkout), and never restarts or changes the bot. Needs Cockpit 362
-# or later and python3. Run without sudo, install and uninstall ask for it.
+# (default: the owner of this checkout). It may save sign-in settings, but does not restart the bot.
+# Needs Cockpit 362 or later and python3. Run without sudo, install and uninstall ask for it.
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 SRC=$REPO/cockpit
@@ -18,6 +18,7 @@ PAGES=/usr/local/share/cockpit
 PAGE_DIR=$PAGES/woowtechbot
 PAGE_FILES=(manifest.json index.html bot.css bot.js)
 HELPER=/usr/local/libexec/woowtech-cockpit-woowtechbot
+MAIL_DIR=/usr/local/libexec/woowtechbot-mail
 ETC=/etc/woowtech-cockpit/woowtechbot
 CONFIG=$ETC/config.json
 GATE_DIR=$ETC/admins
@@ -115,13 +116,16 @@ install_page() {
   for f in "${PAGE_FILES[@]}" ../woowtech-cockpit-woowtechbot; do
     [[ -f $SRC/page/$f ]] || die "repo 裡少了 cockpit/page/$f"
   done
+  for f in "$SRC/mail-settings.sh" "$SRC/mail-settings.py" "$REPO/scripts/lib/quadlet-lib.sh"; do
+    [[ -f $f ]] || die "repo 裡少了登入信設定元件"
+  done
   check_owner
   check_group
   say "安裝 woowtechbot 頁面：bot 帳號 $owner，看得到頁面的群組 $group（Cockpit $version）"
   run install -d -o root -g root -m 0755 "$PAGES" /usr/local/libexec /etc/woowtech-cockpit "$ETC"
   if ((dry)); then
     printf '  [dry-run] %s\n' "copy cockpit/page to $PAGE_DIR" "install the helper as $HELPER" \
-      "write $CONFIG (owner $owner)" "create $GATE_DIR (root:$group 0750) and $GATE"
+      "install the mail-settings helper in $MAIL_DIR" "write $CONFIG (owner $owner)" "create $GATE_DIR (root:$group 0750) and $GATE"
   else
     stage=$(mktemp -d "${PAGES%/*}/.woowtechbot-cockpit-new.XXXXXX")
     for f in "${PAGE_FILES[@]}"; do install -o root -g root -m 0644 -- "$SRC/page/$f" "$stage/$f"; done
@@ -129,6 +133,10 @@ install_page() {
     swap_dir "$stage" "$PAGE_DIR"
     install -o root -g root -m 0755 -- "$SRC/woowtech-cockpit-woowtechbot" "$HELPER.new"
     mv -f -- "$HELPER.new" "$HELPER"
+    install -d -o root -g root -m 0755 "$MAIL_DIR"
+    install -o root -g root -m 0755 "$SRC/mail-settings.sh" "$MAIL_DIR/mail-settings.sh"
+    install -o root -g root -m 0644 "$SRC/mail-settings.py" "$MAIL_DIR/mail-settings.py"
+    install -o root -g root -m 0644 "$REPO/scripts/lib/quadlet-lib.sh" "$MAIL_DIR/quadlet-lib.sh"
     printf '{"owner": "%s"}\n' "$owner" > "$CONFIG.new"
     chown root:root "$CONFIG.new"; chmod 0644 "$CONFIG.new"
     mv -f -- "$CONFIG.new" "$CONFIG"
@@ -162,7 +170,7 @@ else: print("cockpit-page：自我檢查：容器狀態 %s；%s" % (box.get("sta
 uninstall_page() {
   local f
   say "移除 woowtechbot 頁面（bot 本身不受影響）"
-  for f in "$PAGE_DIR" "$HELPER" "$GATE" "$CONFIG" "$LOCKS"; do
+  for f in "$PAGE_DIR" "$HELPER" "$MAIL_DIR" "$GATE" "$CONFIG" "$LOCKS"; do
     [[ -e $f ]] && run rm -rf -- "$f"
   done
   for f in "$GATE_DIR" "$ETC"; do
