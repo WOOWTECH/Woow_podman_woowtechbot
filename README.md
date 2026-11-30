@@ -214,7 +214,9 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 備份會放在 `~/.local/share/woow-backups/woowtechbot/backup-<時間>/`，包含資料磁碟匯出、設定檔、版本資訊和 SHA-256 校驗值。資料磁碟有 bot、對話、附件、模型登入與裝置登入狀態，所以目錄設為 0700、檔案設為 0600，搬到別處時也要保持私密。備份時會停止 bot，避免 SQLite 等檔案在寫入中被複製；若原本是執行中，完成後會啟動並檢查健康。備份不自動刪除。
 
-可選的每日冷備份：`scripts/backup-schedule-install.sh install` 安裝使用者計時器，每天台北時間 01:20 嘗試，`scripts/backup-schedule-install.sh status` 看狀態；用 `journalctl --user -u woowtechbot-backup.service` 看每次結果。它會先檢查服務、映像版本與機器人是否忙碌；服務停止或機器人忙碌就略過，查詢失敗則報錯。成功後自動執行 `restore.sh --verify-only`。這是本機明文備份，不包含 Podman 密鑰，也不刪舊備份；須自行監控磁碟與日誌，尚無失敗主動通知或異地備份。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。
+可選的每日冷備份：`scripts/backup-schedule-install.sh install` 安裝使用者計時器，每天台北時間 01:20 嘗試，`scripts/backup-schedule-install.sh status` 看狀態；用 `journalctl --user -u woowtechbot-backup.service` 看每次結果。它會先檢查服務、映像版本與機器人是否忙碌；服務停止或機器人忙碌就略過，查詢失敗則報錯。成功後自動執行 `restore.sh --verify-only`。這是本機明文備份，不包含 Podman 密鑰；尚無失敗主動通知或異地備份。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。
+
+排程備份另存於備份目錄下 `scheduled/`；每次新備份驗證通過後，僅在該目錄內清理超過 7 天、且不是最近 7 份的完整備份。清理前逐檔檢查 SHA-256；損壞、額外檔案、符號連結和非標準名稱都不自動刪除。手動備份與還原前備份不受此清理影響，仍須自行監控磁碟。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽，不加 `--apply` 不會刪除。
 
 目前應用沒有原子性的維護模式：閒置檢查到停止服務之間仍可能剛好收到新工作，該工作可能被中斷。`scripts/backup-scheduled.sh --check-only` 只檢查現況，不建立備份；不保證下一刻仍閒置。計時器使用安裝時的程式庫路徑，請勿刪除該工作目錄；工作目錄版本與正在執行的映像不同時會略過，升級後應同步更新並確認排程狀態。
 

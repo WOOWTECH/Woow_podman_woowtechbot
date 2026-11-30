@@ -17,6 +17,7 @@ class ScheduledBackup(unittest.TestCase):
         scripts = self.root / 'scripts'
         (scripts / 'lib').mkdir(parents=True)
         shutil.copyfile(SOURCE, scripts / 'backup-scheduled.sh')
+        shutil.copyfile(SOURCE.with_name('backup-retention.py'), scripts / 'backup-retention.py')
         (scripts / 'lib' / 'quadlet-lib.sh').write_text('''
 ql_require_rootless() { :; }
 ql_require_user_systemd() { :; }
@@ -28,8 +29,9 @@ ql_warn() { echo "$*" >&2; }
         (scripts / 'backup.sh').write_text('''#!/bin/bash
 echo backup >> "$TEST_ROOT/calls"
 [[ ${BACKUP_EXIT:-0} == 0 ]] || exit "$BACKUP_EXIT"
-mkdir -p "$TEST_ROOT/backups/backup-fixture"
-printf '%s\\n' "$TEST_ROOT/backups/backup-fixture"
+[[ $1 == --dest ]]
+mkdir -p "$2"
+printf '%s\\n' "$2"
 ''')
         (scripts / 'restore.sh').write_text('''#!/bin/bash
 echo verify >> "$TEST_ROOT/calls"
