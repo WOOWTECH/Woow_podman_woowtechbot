@@ -214,7 +214,7 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 備份會放在 `~/.local/share/woow-backups/woowtechbot/backup-<時間>/`，包含資料磁碟匯出、設定檔、版本資訊和 SHA-256 校驗值。資料磁碟有 bot、對話、附件、模型登入與裝置登入狀態，所以目錄設為 0700、檔案設為 0600，搬到別處時也要保持私密。備份時會停止 bot，避免 SQLite 等檔案在寫入中被複製；若原本是執行中，完成後會啟動並檢查健康。備份不自動刪除。
 
-每日冷備份目前**禁止安裝及執行**：必須先完成可持有至服務停止的應用維護鎖。`scripts/backup-scheduled.sh --check-only` 仍可檢查現況，但不保證之後仍閒置；`scripts/backup-schedule-install.sh status` 可查看計時器狀態。草稿規劃每天台北時間 01:20 嘗試、成功後執行 `restore.sh --verify-only`，但尚無失敗主動通知或異地備份。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。
+每日冷備份目前**禁止安裝及執行**：必須先完成可持有至服務停止的應用維護鎖。`scripts/backup-scheduled.sh --check-only` 仍可檢查現況，但不保證之後仍閒置；`scripts/backup-schedule-install.sh status` 可查看計時器狀態。草稿規劃每天台北時間 01:20 嘗試、成功後執行 `restore.sh --verify-only`。失敗通知的程式與 systemd 單元已提供，但正式寄件設定、通知單元安裝和實際收信驗收尚未完成；異地備份也尚未接上排程。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。
 
 排程備份的保留清理程式已完成，但因排程停用，尚未自動執行。設計上只在新備份驗證通過後，清理 `scheduled/` 中超過 7 天且不是最近 7 份的完整備份；清理前逐檔檢查 SHA-256。損壞、額外檔案、符號連結和非標準名稱都不自動刪除；手動備份與還原前備份不受影響。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽，不加 `--apply` 不會刪除。
 
@@ -223,6 +223,8 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 應用內的工作區備份已有維護鎖，但目前外部冷備份尚無可持有該鎖直到服務停止的介面。`podman run --rm --network=none -i --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) --input-type=module < tests/maintenance-gate.mjs` 可在隔離容器測底層鎖的忙碌、拒絕新工作、釋放與失敗復原行為；這不代表已接通外部冷備份，也不驗證應用所有入口。
 
 控制通道實驗可用 `podman run --rm --network=none --user 0 --mount type=bind,src="$PWD/tests/maintenance-private-socket.cjs",dst=/tmp/maintenance-private-socket.cjs,ro=true --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) /tmp/maintenance-private-socket.cjs` 執行。它在拋棄式容器驗證私人 Unix socket 拒絕非管理程序、忙碌時拒絕鎖定，以及控制連線斷開後鎖仍保持。這只是實驗，尚未連接應用或排程；實際應用背景事件也需要排空，不能只依靠目前的鎖。
+
+失敗電子郵件使用獨立的 SMTP 帳號，不使用登入驗證碼代寄服務。確認寄件伺服器、帳號與收件地址後，複製 `config/backup-notify.ini.example` 到 `~/.config/woowtechbot/backup-notify.ini`，設成 0600 並填入資料；`security` 只接受 `starttls` 或 `tls`。SMTP 密碼另存為 `~/.config/woowtechbot/backup-smtp-password`，檔案須屬於執行使用者且為 0600，不要放在設定檔或命令列。可在主機終端以 `systemd-ask-password` 交互輸入並用 `umask 077` 建檔。設定完成後用 `bash scripts/backup-email-test.sh` 寄出明確標示的測試信，並由收件人確認；測試成功只代表 SMTP 伺服器接受，不能單憑程式輸出認定已送達。正式排程未啟用前，不會自動發出備份失敗信。
 
 一般備份不包含 Podman 密鑰，適合同一台主機還原，既有密鑰會保留。如果要帶到另一台主機、連公司代寄信和通道密鑰也一起還原，先用 `age-keygen -o 私鑰檔` 建立密鑰組，妥善保管私鑰，然後用 `age-keygen -y 私鑰檔` 取得公鑰：
 
