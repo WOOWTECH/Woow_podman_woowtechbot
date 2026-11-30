@@ -62,7 +62,7 @@
         reject(failure);
       };
       const child = cockpit.spawn([HELPER, command, ...args], { superuser: "require", err: "message" });
-      if (input) child.input(JSON.stringify(input), true);
+      if (input) child.input(JSON.stringify(input));
       const timeout = setTimeout(() => child.close("timeout"), 60000);
       child.stream(chunk => { output += chunk; });
       child.then(rest => { clearTimeout(timeout); answer(null, rest); },

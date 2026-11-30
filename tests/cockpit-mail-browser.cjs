@@ -20,7 +20,7 @@ const script = fs.readFileSync(path.join(root, 'cockpit/page/bot.js'), 'utf8');
         spawn(argv) {
           const request = { argv, input: null }; window.requests.push(request);
           return {
-            input(value) { request.input = value; }, stream() {}, close() {},
+            input(value, stream) { request.input = value; request.inputClosed = !stream; }, stream() {}, close() {},
             then(resolve) {
               const command = argv[1];
               const result = command === 'mail-read' ? { firstAdminEmail: '', relayUrl: 'https://mail.example/api/woowtechbot/signin-mail', tokenConfigured: true }
@@ -45,6 +45,7 @@ const script = fs.readFileSync(path.join(root, 'cockpit/page/bot.js'), 'utf8');
     const requests = await page.evaluate(() => window.requests);
     const request = requests.find(item => item.argv[1] === 'mail-save');
     if (!request || request.argv.join(' ').includes('fixture-secret')) throw Error('secret in argv or save missing');
+    if (!request.inputClosed) throw Error('Cockpit input stream left open');
     const saved = JSON.parse(request.input);
     if (saved.firstAdminEmail !== 'admin@example.test' || saved.token !== 'fixture-secret') throw Error('form input not sent');
     console.log('Chromium: read form, preserve token state, submit over stdin and clear input: PASS');
