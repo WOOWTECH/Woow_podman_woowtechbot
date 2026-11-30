@@ -71,10 +71,11 @@ global.fetch = async () => {
         p = self.root / 'calls'
         return p.read_text().splitlines() if p.exists() else []
 
-    def test_idle_runs_backup_and_verification(self):
+    def test_idle_does_not_stop_service_without_a_maintenance_lease(self):
         result = self.run_job()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls(), ['backup', 'verify'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        self.assertIn('maintenance', result.stderr.lower())
 
     def test_busy_and_waiting_skip_without_backup(self):
         for bots in ('{"bots":[{"busy":true,"waitingForTeammates":false}]}',
@@ -95,16 +96,15 @@ global.fetch = async () => {
         self.assertEqual(self.run_job(IMAGE='other-image').returncode, 75)
         self.assertEqual(self.calls(), [])
 
-    def test_verify_failure_propagates(self):
-        result = self.run_job(VERIFY_EXIT='1')
+    def test_installer_cannot_enable_unsafe_timer(self):
+        install = SOURCE.with_name('backup-schedule-install.sh')
+        config = self.root / 'config'
+        result = subprocess.run(['bash', str(install), 'install'],
+                                env={**self.env, 'XDG_CONFIG_HOME': str(config)},
+                                capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.calls(), ['backup', 'verify'])
-
-    def test_backup_failure_never_reports_verified(self):
-        result = self.run_job(BACKUP_EXIT='1')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.calls(), ['backup'])
-        self.assertNotIn('scheduled backup verified', result.stderr)
+        self.assertIn('maintenance', result.stderr.lower())
+        self.assertFalse(config.exists())
 
     def test_check_only_does_not_back_up(self):
         result = self.run_job('--check-only')

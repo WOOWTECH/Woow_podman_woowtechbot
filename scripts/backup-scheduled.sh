@@ -42,17 +42,7 @@ if ((state == 75)); then ql_info 'skipped: a bot is working or waiting'; exit 75
 if ((state != 0)); then ql_warn "idle check failed ($state); backup not started"; exit 1; fi
 if ((check_only)); then ql_info 'service is idle and image matches; backup not started'; exit 0; fi
 
-# Scheduled backups live apart from manual and pre-restore backups. Retention never touches those.
-schedule_root=$BACKUP_ROOT/scheduled
-[[ ! -L $schedule_root ]] || { ql_warn 'scheduled backup directory is a symlink'; exit 1; }
-(umask 077; mkdir -p -- "$schedule_root")
-chmod 700 -- "$schedule_root"
-dest=$schedule_root/backup-$(date -u +%Y%m%d-%H%M%S)
-n=2
-while [[ -e $dest || -L $dest ]]; do dest=$schedule_root/backup-$(date -u +%Y%m%d-%H%M%S)-$n; n=$((n + 1)); done
-# ql_lock is inherited by the two child scripts. Each only prints the backup path on stdout.
-backup=$(bash "$REPO/scripts/backup.sh" --dest "$dest")
-[[ -d $backup && $backup == "$dest" && ! -L $backup ]] || { ql_warn 'backup returned an unexpected path'; exit 1; }
-bash "$REPO/scripts/restore.sh" "$backup" --verify-only
-ql_info "scheduled backup verified: $backup"
-python3 "$REPO/scripts/backup-retention.py" "$schedule_root" --apply
+# An idle observation is not a lease. Do not stop the live service until the
+# application can hold its maintenance gate through service shutdown.
+ql_warn 'scheduled cold backup disabled: application maintenance lease is not available'
+exit 1
