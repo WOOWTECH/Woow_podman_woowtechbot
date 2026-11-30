@@ -22,6 +22,7 @@ const rc26 = path.join(__dirname, 'fixtures', 'brand', 'rc26');
 const rc27 = path.join(__dirname, 'fixtures', 'brand', 'rc27');
 const paas = path.join(__dirname, 'fixtures', 'brand', 'paas-icons');
 const tile = path.join(__dirname, 'fixtures', 'brand', 'tile-icons');
+const blue = path.join(__dirname, 'fixtures', 'brand', 'blue-icons');
 const TILE = ['app-icon.svg', 'app-icon-192.png', 'app-icon-512.png'];
 const { ICONS, BASE_ICONS } = require(script);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wtb-brand-'));
@@ -45,7 +46,7 @@ function base26() {
   const d = path.join(tmp, String(n++));
   fs.mkdirSync(path.join(d, 'assets'), { recursive: true });
   for (const file of TEXTS) fs.copyFileSync(path.join(rc26, file), path.join(d, file));
-  for (const file of Object.keys(ICONS)) fs.copyFileSync(path.join(TILE.includes(file) ? tile : icons, file), path.join(d, file));
+  for (const file of Object.keys(ICONS)) fs.copyFileSync(path.join(TILE.includes(file) ? tile : blue, file), path.join(d, file));
   return d;
 }
 const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
@@ -62,10 +63,10 @@ test('the icons in the image and the base copies are the pinned ones', () => {
 
 test('the bubble helmet app icon is the avatar drawing: blue, circle, idle', () => {
   const svg = fs.readFileSync(path.join(icons, 'app-icon.svg'), 'utf8');
-  assert.match(svg, /<path d="M5 34a27 27 0 1 0 54 0a27 27 0 1 0 -54 0Z" fill="#377FE6" fill-opacity="0.25"\/>/);
-  assert.match(svg, /<rect x="17" y="22" width="30" height="26" rx="11" fill="#377FE6"\/>/);
+  assert.match(svg, /<path d="M5 34a27 27 0 1 0 54 0a27 27 0 1 0 -54 0Z" fill="#6183FC" fill-opacity="0.25"\/>/);
+  assert.match(svg, /<rect x="17" y="22" width="30" height="26" rx="11" fill="#6183FC"\/>/);
   assert.match(svg, /<circle cx="26" cy="34" r="3.2" fill="#FFFFFF"\/><circle cx="38" cy="34" r="3.2" fill="#FFFFFF"\/>/);
-  assert.doesNotMatch(svg, /robot|#6183FC/i);
+  assert.doesNotMatch(svg, /robot|#377FE6/i);
   assert.doesNotMatch(svg, /<rect width="512"/, 'no tile: the background is transparent');
   assert.match(svg, /scale\(8\.2\)/);
 });
@@ -125,7 +126,7 @@ test('a base that already serves the bubble helmet icons is only checked', () =>
   assert.deepEqual(snapshot(again), shipped);
 });
 
-test('applies to the real rc.26 base: the three tile icons and their addresses, the iPhone icon stays', () => {
+test('applies to the real rc.26 base: all four icons and their addresses use the brand blue', () => {
   const d = base26();
   const apple = fs.readFileSync(path.join(d, 'apple-touch-icon.png'));
   assert.equal(run('--check', d).status, 1);
@@ -133,10 +134,10 @@ test('applies to the real rc.26 base: the three tile icons and their addresses, 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /bubble helmet icons in place \(7 addresses\)/);
   for (const file of Object.keys(ICONS)) assert.equal(sha256(path.join(d, file)), ICONS[file], file);
-  assert.deepEqual(fs.readFileSync(path.join(d, 'apple-touch-icon.png')), apple, 'the iPhone icon is not rewritten');
+  assert.notDeepEqual(fs.readFileSync(path.join(d, 'apple-touch-icon.png')), apple, 'the iPhone helmet also changes to brand blue');
   const html = read(d, 'index.html');
   assert.ok(html.includes(`href="./app-icon.svg?v=${short(ICONS['app-icon.svg'])}"`));
-  assert.ok(html.includes(`href="./apple-touch-icon.png?v=0316ef5e3ec4"`), 'the iPhone icon keeps its address');
+  assert.ok(html.includes(`href="./apple-touch-icon.png?v=${short(ICONS['apple-touch-icon.png'])}"`));
   for (const file of ['assets/App-about.js', 'assets/SettingsModal-icon.js']) {
     assert.equal(read(d, file), read(rc26, file).replace('app-icon.svg?v=da902053b840', `app-icon.svg?v=${short(ICONS['app-icon.svg'])}`), file);
   }
@@ -149,22 +150,24 @@ test('applies to the real rc.26 base: the three tile icons and their addresses, 
   }
 });
 
-test('the real rc.27 base ships the transparent icons: checked, nothing written, same pages as rc.25 and rc.26 give', () => {
+test('the real rc.27 transparent icons upgrade to the same brand-blue icons as rc.25 and rc.26', () => {
   const d = path.join(tmp, String(n++));
   fs.mkdirSync(path.join(d, 'assets'), { recursive: true });
   for (const file of TEXTS) fs.copyFileSync(path.join(rc27, file), path.join(d, file));
-  for (const file of Object.keys(ICONS)) fs.copyFileSync(path.join(icons, file), path.join(d, file));
+  for (const file of Object.keys(ICONS)) fs.copyFileSync(path.join(blue, file), path.join(d, file));
   const before = snapshot(d);
-  assert.equal(run('--check', d).status, 0);
+  assert.equal(run('--check', d).status, 1);
   const r = run(d);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /bubble helmet icons already in place \(7 addresses\)/);
-  assert.deepEqual(snapshot(d), before);
+  assert.match(r.stdout, /bubble helmet icons in place \(7 addresses\)/);
+  assert.notDeepEqual(snapshot(d), before);
+  for (const file of Object.keys(ICONS)) assert.equal(sha256(path.join(d, file)), ICONS[file], file);
+  assert.equal(run('--check', d).status, 0);
   const strip = text => text.replace(/assets\/[A-Za-z]+-[A-Za-z0-9_-]+\.(js|css)/g, 'assets/X');
   for (const make of [base, base26]) {
     const applied = make();
     assert.equal(run(applied).status, 0);
-    for (const file of ['index.html', 'manifest.webmanifest']) assert.equal(strip(read(applied, file)), strip(read(rc27, file)), `${file}`);
+    for (const file of ['index.html', 'manifest.webmanifest']) assert.equal(strip(read(applied, file)), strip(read(d, file)), `${file}`);
   }
 });
 

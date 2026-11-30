@@ -117,3 +117,6 @@ dialog > * + * { margin-block-start: 16px; }
   .code { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+.page-header h1 { display: flex; align-items: center; gap: 0.5rem; }
+.page-header .app-icon { flex: none; }

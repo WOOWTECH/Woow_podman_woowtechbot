@@ -23,19 +23,19 @@ const path = require('node:path');
 
 // sha256 of brand/ next to this script: the bubble helmet icons (table in image/brand/README.md).
 const ICONS = {
-  'app-icon.svg': '72a72a6a16cbc3f94492fcfa151b8186c3279b005b570d8eb823ab1ce38c256a',
-  'app-icon-192.png': 'fab3d0f4f8896961cb3222d85e1eb3346f2ce9e9f8d803e30c0c09ce518520e8',
-  'app-icon-512.png': '76e139269bcb2202723956e45a317bbf5bb49c736fe67fc992c74c8222359f81',
-  'apple-touch-icon.png': '0316ef5e3ec4d9b1d3ddf66b843834eee9a16795225aa4d72e59c532fb9d3a7f',
+  'app-icon.svg': '4a991ddc765b7965f9a8ce2b5fd4ccaaf72af25e431a9fa1a20e0437d66d0d60',
+  'app-icon-192.png': 'd9fbee8920207bb7785c687f420206e6d16f07d71cf8f0c583c336a2f51eb7a3',
+  'app-icon-512.png': 'b72b2084d7653dff9b74d643fcbe6653cee2d986f7fe2c93abb01ee507da8e0e',
+  'apple-touch-icon.png': '20bc2578d17d24a762ac8e02999a4d53da4f3da8dc291a1a2605232927ca0a3b',
 };
 // sha256 of the earlier icons a base may serve, the only ones this script replaces: the PaaS woowtech bot icons
 // (HA 0.1.7-rc.19 to rc.25; tests/fixtures/brand/paas-icons) and the white-tile helmet of HA 0.1.7-rc.26
 // (tests/fixtures/brand/tile-icons; its iPhone icon is the current one).
 const BASE_ICONS = {
-  'app-icon.svg': ['d9f7d603282c81a3a6645cbffdd4427ac1c5613d71fe1b994c6bb79689ab5f39', 'da902053b84000f0fb35fa80dfd94b431232c80bbcad1e8922b0edb9e6c09cae'],
-  'app-icon-192.png': ['18e0662796488c75f37a1f9962886d422f001d0abe1271ddc23042eeca259ca1', '155278417865a75afb228e600980aa9f06454e1ea32260c368e5ebf52f62e639'],
-  'app-icon-512.png': ['5f13e4046b1014d25c5689da4a47cacba3bf7ef5223df08d237985315cb69c6e', 'cfb61700608f9e8f0f6788062c38ada11f5dbbc066ffd04513ea69a542c3041d'],
-  'apple-touch-icon.png': ['217fe540639eabae893ba14d284d913f2bd31b76a545d1d1612ef56ef3f8e1ac'],
+  'app-icon.svg': ['d9f7d603282c81a3a6645cbffdd4427ac1c5613d71fe1b994c6bb79689ab5f39', 'da902053b84000f0fb35fa80dfd94b431232c80bbcad1e8922b0edb9e6c09cae', '72a72a6a16cbc3f94492fcfa151b8186c3279b005b570d8eb823ab1ce38c256a'],
+  'app-icon-192.png': ['18e0662796488c75f37a1f9962886d422f001d0abe1271ddc23042eeca259ca1', '155278417865a75afb228e600980aa9f06454e1ea32260c368e5ebf52f62e639', 'fab3d0f4f8896961cb3222d85e1eb3346f2ce9e9f8d803e30c0c09ce518520e8'],
+  'app-icon-512.png': ['5f13e4046b1014d25c5689da4a47cacba3bf7ef5223df08d237985315cb69c6e', 'cfb61700608f9e8f0f6788062c38ada11f5dbbc066ffd04513ea69a542c3041d', '76e139269bcb2202723956e45a317bbf5bb49c736fe67fc992c74c8222359f81'],
+  'apple-touch-icon.png': ['217fe540639eabae893ba14d284d913f2bd31b76a545d1d1612ef56ef3f8e1ac', '0316ef5e3ec4d9b1d3ddf66b843834eee9a16795225aa4d72e59c532fb9d3a7f'],
 };
 const SOURCE = path.join(__dirname, 'brand');
 const NAME = 'woowtechbot';
