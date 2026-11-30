@@ -2,7 +2,7 @@
 
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
-> **狀態：核心與兩個對外網址已在實機上驗證（2026-11-24，Intel N100、Ubuntu 24.04、Podman 4.9.3）；早期 Pixel Tablet 驗過手機 App 配對、聊天、附件上下傳、背景返回、短暫斷線及背景通知。Email 登入信曾在測試模式實收並登入（2026-11-25）；冷備份與還原、Codex 真模型長回覆、OpenAI 相容閘道真上游長回覆與大型工具參數，以及原有兩個 Claude bot 的真模型回覆已驗證（2026-11-26）。目前新版 POCO 的 Podman FCM 實收、正式非測試模式 Email 寄碼驗碼與 Cockpit 管理頁實際點擊仍待驗收。** HA 基底映像目前需要 GHCR 讀取權限；Podman 衍生映像尚未推送 registry。
+> **狀態：核心與兩個對外網址已在實機上驗證；正式站目前為 rc.27-1。** Pixel Tablet 曾驗過手機 App 配對、聊天與附件；指定版本的 POCO 曾實收完成推播並點擊返回對話，不能因此推定最新版 App 的各種網路情境皆通過。測試模式 Email 曾完成登入；另一次正式寄信已收信但未完成驗碼，現在允許以信箱登入的名單為空。2026-11-30 已建立並驗證目前版本的本機冷備份，尚待目前版本正式資料的還原演練、其他手機及 Cockpit 管理頁逐項驗收。詳見[現況與剩餘驗收](docs/validation/podman-current-status-20261130.md)。HA 基底映像目前需要 GHCR 讀取權限；Podman 衍生映像尚未推送 registry。
 
 2026-11-26 的 [HA／Podman 雙邊實測對照](docs/validation/podman-ha-parity-20261126.json) 記錄 Podman 30 輪真模型、公開附件與發布頁、配對碼與 QR 解碼，以及重啟和冷還原後的原 bot 回覆；也逐項標明仍需上游代寄服務、Cockpit 管理員瀏覽器或平板實體操作的驗收。
 
