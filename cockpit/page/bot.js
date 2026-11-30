@@ -302,6 +302,7 @@
 
   async function loadMail() {
     $("mail-load").disabled = true;
+    $("mail-save").disabled = true;
     text("mail-message", "正在讀取設定…");
     try {
       const result = await call("mail-read");
@@ -312,6 +313,7 @@
       $("mail-form").hidden = false;
       text("mail-message", "");
     } catch (error) { text("mail-message", error.message); }
+    $("mail-save").disabled = false;
     $("mail-load").disabled = false;
   }
 
