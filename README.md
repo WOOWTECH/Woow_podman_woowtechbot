@@ -222,6 +222,8 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 應用內的工作區備份已有維護鎖，但目前外部冷備份尚無可持有該鎖直到服務停止的介面。`podman run --rm --network=none -i --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) --input-type=module < tests/maintenance-gate.mjs` 可在隔離容器測底層鎖的忙碌、拒絕新工作、釋放與失敗復原行為；這不代表已接通外部冷備份，也不驗證應用所有入口。
 
+控制通道實驗可用 `podman run --rm --network=none --user 0 --mount type=bind,src="$PWD/tests/maintenance-private-socket.cjs",dst=/tmp/maintenance-private-socket.cjs,ro=true --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) /tmp/maintenance-private-socket.cjs` 執行。它在拋棄式容器驗證私人 Unix socket 拒絕非管理程序、忙碌時拒絕鎖定，以及控制連線斷開後鎖仍保持。這只是實驗，尚未連接應用或排程；實際應用背景事件也需要排空，不能只依靠目前的鎖。
+
 一般備份不包含 Podman 密鑰，適合同一台主機還原，既有密鑰會保留。如果要帶到另一台主機、連公司代寄信和通道密鑰也一起還原，先用 `age-keygen -o 私鑰檔` 建立密鑰組，妥善保管私鑰，然後用 `age-keygen -y 私鑰檔` 取得公鑰：
 
 ```bash

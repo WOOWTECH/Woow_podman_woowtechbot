@@ -17,12 +17,14 @@ age-keygen -o "$tmp/key" >/dev/null 2>&1
 recipient=$(age-keygen -y "$tmp/key")
 tar -C "$tmp/source" -cf - . | age -r "$recipient" >"$tmp/backup/data.tar.age"
 age -r "$recipient" "$repo/config/woowtechbot.env.example" >"$tmp/backup/woowtechbot.env.age"
+mkdir -m 700 "$tmp/backup/secrets"
+printf 'synthetic secret\n' | age -r "$recipient" >"$tmp/backup/secrets/woowtechbot-signin-relay-token.age"
 # shellcheck source=../scripts/common.sh
 . "$repo/scripts/common.sh"
-printf 'format=woowtechbot-cold-v1\nversion=%s\nbase_image=%s\nmode=age\nrecipient=%s\nsecrets=\n' \
+printf 'format=woowtechbot-cold-v1\nversion=%s\nbase_image=%s\nmode=age\nrecipient=%s\nsecrets=woowtechbot-signin-relay-token\n' \
   "$WTB_VERSION" "$WTB_BASE_IMAGE" "$recipient" >"$tmp/backup/manifest.txt"
-(cd "$tmp/backup" && sha256sum data.tar.age manifest.txt woowtechbot.env.age > SHA256SUMS)
-chmod 600 "$tmp/backup"/*
+(cd "$tmp/backup" && sha256sum data.tar.age manifest.txt woowtechbot.env.age secrets/woowtechbot-signin-relay-token.age > SHA256SUMS)
+find "$tmp/backup" -type f -exec chmod 600 {} +
 export RCLONE_CONFIG_WTBTEST_TYPE=local
 destination=$(bash "$repo/scripts/backup-offsite.sh" "$tmp/backup" --identity "$tmp/key" --remote "wtbtest:$tmp/remote")
 [[ $destination == wtbtest:* ]]
@@ -30,6 +32,13 @@ directory=${destination#wtbtest:}
 [[ -f $directory/OFFSITE-COMPLETE ]]
 cmp "$tmp/backup/data.tar.age" "$directory/data.tar.age"
 cmp "$tmp/backup/woowtechbot.env.age" "$directory/woowtechbot.env.age"
+mkdir -m 700 "$tmp/downloaded"
+rclone copy "$destination" "$tmp/downloaded" --exclude /OFFSITE-COMPLETE
+find "$tmp/downloaded" -type d -exec chmod 700 {} +
+find "$tmp/downloaded" -type f -exec chmod 600 {} +
+bash "$repo/scripts/restore.sh" "$tmp/downloaded" --identity "$tmp/key" --verify-only
+[[ $(age -d -i "$tmp/key" "$tmp/downloaded/data.tar.age" | tar -xOf - ./sample) == 'synthetic test data' ]]
+[[ $(age -d -i "$tmp/key" "$tmp/downloaded/secrets/woowtechbot-signin-relay-token.age") == 'synthetic secret' ]]
 mkdir -m 700 "$tmp/plain"
 tar -C "$tmp/source" -cf "$tmp/plain/data.tar" .
 cp "$repo/config/woowtechbot.env.example" "$tmp/plain/woowtechbot.env"
@@ -60,4 +69,4 @@ if bash "$repo/scripts/backup-offsite.sh" "$tmp/backup" --identity "$tmp/key" --
   echo 'FAIL: corrupt backup was uploaded' >&2; exit 1
 fi
 [[ $(find "$tmp/remote" -name OFFSITE-COMPLETE | wc -l) -eq 1 ]]
-printf 'ok: encrypted upload, downloaded comparison, completion marker, plaintext, wrong-key and corruption refusal, comparison failure\n'
+printf 'ok: encrypted upload and recovery, completion marker, plaintext, wrong-key and corruption refusal, comparison failure\n'
