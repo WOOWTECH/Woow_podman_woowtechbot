@@ -183,6 +183,12 @@ WTB_LLM_GW_MAX_TOKENS=32000
 
 `tests/ha-suites.sh <HA 外掛的 checkout> llm-gw` 以同版本 HA 測試及隔離容器內的模擬上游，驗證預設停用、設定傳入、輸出上限、授權與路徑轉送、串流、中斷取消、錯誤回傳、重啟及閘道故障時容器退出。測試不連外、不使用正式模型金鑰。實機另以真上游驗證了 50 段長回覆（5,227 輸出 tokens）、自動補入 32,000 輸出上限、串流大型工具參數（18,821 字元）、重啟後健康狀態與 bot 回覆。指定的 Nemotron 免費模型在工具參數中只產生 1,024 字元，直連上游也一樣；大型參數因此以同一供應商的 `openai/gpt-6-sol` 模型驗證。詳見 `docs/validation/podman-real-provider-20261126.json`。
 
+## 檔案製作與交付
+
+映像包含 LibreOffice、FFmpeg 和 Python 文件工具，可製作 PDF、Word、PowerPoint、MP4、HTML、ZIP、Excel、CSV 與圖片。`file-delivery` 指引會在相關需求時提醒機器人檢查檔案內容，並以 `attach_file` 附到對話。映像建置時會檢查核心套件是否仍存在；不同的 VM 或遠端電腦需另行確認其工具。
+
+目前的附件介面支援 PDF、Office、MP4、PNG 和 ZIP，但不接受直接附上 HTML 或 SVG；可將原檔放入 ZIP 後交付。單一檔案上限為 100 MiB，圖片上限為 10 MiB，每次回覆最多附 10 個檔案。製作完成不等於附件已送出，仍須確認附檔成功。
+
 ## 圖示
 
 網頁版的圖示是泡泡頭盔，和 bot 頭像同一套畫法（HA 修補 0019，iOS、Android App 也是這套）：藍色 #377FE6、圓形外框、閒置表情、白五官，去背，就像網站上的頭像。iPhone 主畫面的圖示維持白色方底，因為 iOS 會把透明的地方填成黑色。用在瀏覽器分頁、「關於」視窗、設定頁，以及加到手機主畫面後的圖示和打開畫面。產品名稱是 woowtechbot，新安裝的幕僚長也叫 woowtechbot（HA 外掛映像從 0.1.7-rc.19 起採用 PaaS 的整套品牌修改）。

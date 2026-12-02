@@ -1,0 +1,9 @@
+{
+  "id": "file-delivery",
+  "name": "File creation and delivery",
+  "version": "1.0.0",
+  "description": "Create, check and deliver documents, slides, spreadsheets, video, images and archives in chat.",
+  "defaultEnabled": true,
+  "triggerTerms": ["pdf", "word", "docx", "ppt", "powerpoint", "簡報", "投影片", "文件", "報告", "mp4", "影片", "video", "html", "網頁", "zip", "壓縮", "excel", "xlsx", "csv", "試算表", "svg", "png", "附件", "檔案", "attach", "download"],
+  "requiredCapabilities": []
+}
