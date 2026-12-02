@@ -17,6 +17,7 @@ RUN test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbo
     node --check /opt/woowtechbot-podman/entry.cjs && node --check /opt/woowtechbot-podman/pair.cjs && \
     node --check /opt/woowtechbot-podman/healthcheck.cjs && node /opt/woowtechbot-podman/entry.cjs --self-test && \
     node /opt/woowtechbot-podman/brand.cjs /app/dist && \
+    node /opt/woowtechbot-podman/file-attachments.cjs /app/dist-server/index.js && \
     python3 -c "import docx, pptx, openpyxl, PIL, pypdf, reportlab" && \
     command -v ffmpeg && command -v ffprobe && command -v libreoffice
 LABEL io.woowtech.app="woowtechbot" org.opencontainers.image.version="${WTB_VERSION}" \

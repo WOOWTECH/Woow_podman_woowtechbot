@@ -187,7 +187,7 @@ WTB_LLM_GW_MAX_TOKENS=32000
 
 映像包含 LibreOffice、FFmpeg 和 Python 文件工具，可製作 PDF、Word、PowerPoint、MP4、HTML、ZIP、Excel、CSV 與圖片。`file-delivery` 指引會在相關需求時提醒機器人檢查檔案內容，並以 `attach_file` 附到對話。映像建置時會檢查核心套件是否仍存在；不同的 VM 或遠端電腦需另行確認其工具。
 
-目前的附件介面支援 PDF、Office、MP4、PNG 和 ZIP，但不接受直接附上 HTML 或 SVG；可將原檔放入 ZIP 後交付。單一檔案上限為 100 MiB，圖片上限為 10 MiB，每次回覆最多附 10 個檔案。製作完成不等於附件已送出，仍須確認附檔成功。
+附件介面支援 PDF、Office、MP4、PNG、ZIP、HTML 和 SVG。HTML 與 SVG 保留原始內容和副檔名，以附件下載，避免在服務的網站網域直接執行。單一檔案上限為 100 MiB，圖片上限為 10 MiB，每次回覆最多附 10 個檔案。製作完成不等於附件已送出，仍須確認附檔成功。
 
 ## 圖示
 
