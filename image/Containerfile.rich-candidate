@@ -1,0 +1,19 @@
+# Isolated rich candidate only. Import and verify the final HA image before
+# building with its exact config ID. The normal installer remains unchanged.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG BASE_IMAGE
+ARG WTB_VERSION
+COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
+RUN test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
+    chmod 0644 /opt/woowtechbot-podman/*.cjs /opt/woowtechbot-podman/brand/* && \
+    node --check /opt/woowtechbot-podman/entry.cjs && node --check /opt/woowtechbot-podman/pair.cjs && \
+    node --check /opt/woowtechbot-podman/healthcheck.cjs && node /opt/woowtechbot-podman/entry.cjs --self-test && \
+    node /opt/woowtechbot-podman/brand.cjs /app/dist && \
+    python3 -c "import docx, pptx, openpyxl, PIL, pypdf, reportlab" && \
+    test -s /app/dist-server/file-render-documents.py && test -s /app/dist-server/file-render-video.py && \
+    command -v ffmpeg && command -v ffprobe && command -v libreoffice && \
+    command -v espeak-ng && espeak-ng --version
+LABEL io.woowtech.app="woowtechbot" org.opencontainers.image.version="${WTB_VERSION}" \
+      io.woowtech.base-image="${BASE_IMAGE}" io.woowtech.candidate="isolated-rich"
+CMD ["node", "/opt/woowtechbot-podman/entry.cjs"]
