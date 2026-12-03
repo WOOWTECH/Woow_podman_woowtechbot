@@ -14,8 +14,8 @@ start_clean() {
   cleanup
   podman run -d --name "$name" --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --pids-limit 256 --cpus 2 --memory 2g \
-    --user 1001:1001 --tmpfs /data:rw,uid=1001,gid=1001,size=256m \
-    --tmpfs /tmp:rw,uid=1001,gid=1001,size=256m \
+    --user 1001:1001 --mount type=tmpfs,destination=/data,tmpfs-mode=1777,tmpfs-size=268435456 \
+    --mount type=tmpfs,destination=/tmp,tmpfs-mode=1777,tmpfs-size=268435456 \
     -e HOME=/data -e OMB_DATA_DIR=/data/.openmausbot -e OMB_PORT=8799 \
     -e OMB_CONTROL_PLANE_URL= -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 \
     -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 --entrypoint node "$image" \

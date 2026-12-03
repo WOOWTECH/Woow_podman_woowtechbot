@@ -22,7 +22,7 @@ candidate and checking its image ID, build with that exact local ID (not a tag):
 ```sh
 ha_id=sha256:REPLACE_WITH_VERIFIED_COMPLETE_HA_IMAGE_ID
 podman image inspect "$ha_id"
-podman build --pull=never --file image/Containerfile.rc30-candidate \
+podman build --pull=never --format docker --file image/Containerfile.rc30-candidate \
   --build-arg "BASE_IMAGE=$ha_id" --build-arg WTB_VERSION=0.1.7-rc.30-candidate \
   --tag localhost/woowtechbot-podman:rc30-file-candidate image
 candidate_id=$(podman image inspect --format '{{.Id}}' localhost/woowtechbot-podman:rc30-file-candidate)
