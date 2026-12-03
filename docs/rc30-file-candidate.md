@@ -2,11 +2,14 @@
 
 This is preparation for an isolated candidate, not a release or an installed
 upgrade. The existing rc.27-3 pin, Containerfile and rollback image are retained.
-HA PR #47 commit `2c5fa8122ef77bcec54f205738c6482320a705a0` contains the
-shared 0023–0029 source series. Its application artifact and CI are not a
-complete HA add-on image. The complete image must first be built and verified
-by the HA release procedure; record its exact local image ID and release digest
-separately. Do not substitute an app-only overlay for the complete image.
+The installed HA final image is `sha256:e4e8399d821d0b23343a19cd3e75e6b941231b69d1aa50cfd64de10383359fe4`
+(local image ID). It includes source 0030 and commit `3aa1f08` preserving
+owner-disabled managed MCP entries. HA's local registry push recorded manifest
+digest `sha256:b37981771de8686f6a86cbcfdd53e2d1bac60aae2340a6dc771d061cdb194dee`;
+this is distinct from the image ID and is not a GHCR publication. Obtain the
+exact final image from an approved portable artifact or registry, then verify
+the config image ID and launcher contents before testing. Do not use the older
+`992f8ff0` image as the final base.
 
 The rc.27 compatibility script only accepts its known bundle hash and must not
 be applied to rc.30. The candidate Containerfile therefore does not invoke it
@@ -27,7 +30,8 @@ tests/runtime.sh "$candidate_id"
 tests/rc30-file-delivery.sh "$candidate_id"
 ```
 
-The first script starts the real Podman entrypoint with fresh tmpfs data; the
+The first script starts the real Podman entrypoint with a disposable data volume and
+checks that disabled managed MCP entries remain disabled after restart; the
 second runs both existing-file and `generate_file` delivery in separate clean,
 network-disabled containers with a scripted loopback model. The test fixtures
 are copied byte-for-byte from HA PR #47 at the commit above. Record the image
