@@ -1,0 +1,7 @@
+[smtp]
+host=smtp.example.com
+port=587
+security=starttls
+username=notifications@example.com
+from=notifications@example.com
+to=owner@example.com
