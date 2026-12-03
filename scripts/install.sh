@@ -45,6 +45,10 @@ dry=${QL_DRY_RUN:-0}
 wtb_pull_base() {
   local dir='' login graph free_kib
   if podman image exists "$WTB_BASE_IMAGE"; then return 0; fi
+  if [[ $WTB_BASE_IMAGE == sha256:* ]]; then
+    [[ $dry == 1 ]] && { ql_info "[dry-run] requires verified local image $WTB_BASE_IMAGE"; return 0; }
+    ql_die "the verified HA base $WTB_BASE_IMAGE is not imported; follow docs/rc31-import.md before installing"
+  fi
   if [[ $dry == 1 ]]; then ql_info "[dry-run] would pull $WTB_BASE_TAG ($WTB_BASE_IMAGE)"; return 0; fi
   graph=$(podman info --format '{{.Store.GraphRoot}}')
   free_kib=$(df -Pk -- "$graph" | awk 'NR == 2 { print $4 }')

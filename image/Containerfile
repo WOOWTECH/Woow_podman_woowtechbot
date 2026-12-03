@@ -7,7 +7,6 @@ FROM ${BASE_IMAGE}
 ARG WTB_VERSION
 ARG BASE_IMAGE
 COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
-COPY skills/file-delivery/ /app/skills/file-delivery/
 # Fail the build, not the first start, when a future base no longer has what entry.cjs and brand.cjs
 # rely on. brand.cjs checks that the base ships the transparent bubble helmet icons of
 # /opt/woowtechbot-podman/brand (HA has since 0.1.7-rc.27) with ?v=<hash of the file> on every icon address; on
@@ -17,9 +16,10 @@ RUN test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbo
     node --check /opt/woowtechbot-podman/entry.cjs && node --check /opt/woowtechbot-podman/pair.cjs && \
     node --check /opt/woowtechbot-podman/healthcheck.cjs && node /opt/woowtechbot-podman/entry.cjs --self-test && \
     node /opt/woowtechbot-podman/brand.cjs /app/dist && \
-    node /opt/woowtechbot-podman/file-attachments.cjs /app/dist-server/index.js && \
     python3 -c "import docx, pptx, openpyxl, PIL, pypdf, reportlab" && \
-    command -v ffmpeg && command -v ffprobe && command -v libreoffice
+    test -s /app/dist-server/file-render-documents.py && test -s /app/dist-server/file-render-video.py && \
+    command -v ffmpeg && command -v ffprobe && command -v libreoffice && \
+    command -v espeak-ng && espeak-ng --version
 LABEL io.woowtech.app="woowtechbot" org.opencontainers.image.version="${WTB_VERSION}" \
       io.woowtech.base-image="${BASE_IMAGE}" \
       org.opencontainers.image.source="https://github.com/WOOWTECH/Woow_podman_woowtechbot"

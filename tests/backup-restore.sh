@@ -44,6 +44,25 @@ chmod 600 "$tmp/plain/manifest.txt"
 app_checksums "$tmp/plain"
 wtb_manifest_load "$tmp/plain"
 wtb_validate_archive "$tmp/plain"
+# The imported config pin and legacy registry pin must both remain restorable;
+# an unpinned image tag is never accepted as backup provenance.
+cp "$tmp/plain/manifest.txt" "$tmp/manifest-original"
+for pin in \
+  sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c \
+  ghcr.io/woowtech/amd64-woowtechbot@sha256:6d31d890f2a253687f3b32537174c2c6e87e408d11cdefad9da6368d94bffb1f; do
+  sed "s|^base_image=.*|base_image=$pin|" "$tmp/manifest-original" >"$tmp/plain/manifest.txt"
+  app_checksums "$tmp/plain"
+  wtb_manifest_load "$tmp/plain"
+done
+sed 's|^base_image=.*|base_image=ghcr.io/woowtech/amd64-woowtechbot:latest|' \
+  "$tmp/manifest-original" >"$tmp/plain/manifest.txt"
+app_checksums "$tmp/plain"
+if (wtb_manifest_load "$tmp/plain" >/dev/null 2>&1); then
+  echo 'FAIL unpinned backup base was accepted' >&2; exit 1
+fi
+install -m 600 "$tmp/manifest-original" "$tmp/plain/manifest.txt"
+app_checksums "$tmp/plain"
+wtb_manifest_load "$tmp/plain"
 wtb_empty_volume "$name"
 wtb_import_volume "$name" "$tmp/plain"
 [[ $(podman unshare sha256sum "$mount/nested/sentinel.txt" | cut -d' ' -f1) == "$expected" ]]
