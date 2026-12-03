@@ -33,7 +33,7 @@ check "BIND=all and the published-apps site are rendered" bash -c \
 check "per-host memory is rendered for both memory flags" has_line fixture-public $unit 'PodmanArgs=--memory=3g --memory-swap=3g --cpus=2'
 check "the five optional secrets are root-only mounts" bash -c \
   "[[ \$(grep -cE '^Secret=woowtechbot-[a-z-]+,type=mount,uid=0,gid=0,mode=0400$' '$WORK/fixture-secrets/out/$unit') == 5 ]]"
-check "the base image is pinned by digest" grep -qE '^WTB_BASE_IMAGE=ghcr\.io/woowtech/amd64-woowtechbot@sha256:[0-9a-f]{64}$' "$REPO/scripts/common.sh"
+check "the base image is pinned by digest" grep -qE '^WTB_BASE_IMAGE=(ghcr\.io/woowtech/amd64-woowtechbot@)?sha256:[0-9a-f]{64}$' "$REPO/scripts/common.sh"
 
 # The optional tunnel connectors (quadlet/optional, rendered in the example+optional variant).
 opt=example+optional

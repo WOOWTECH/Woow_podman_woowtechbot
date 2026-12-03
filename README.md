@@ -1,5 +1,7 @@
 # woowtechbot for Podman
 
+本分支是 `0.1.7-rc.31-1` 的既有主機升級版，使用已核對的 HA rc.31 匯入映像；安裝前必須具備固定 image config ID。[交付與還原方式](docs/rc31-import.md) 說明來源、驗證及限制。目前不宣稱 rc.31 已發布到 GHCR，以下歷史驗收不代表這一版已完成正式驗收。
+
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
 > **狀態：核心與兩個對外網址已在實機上驗證（2026-11-24，Intel N100、Ubuntu 24.04、Podman 4.9.3）；早期 Pixel Tablet 驗過手機 App 配對、聊天、附件上下傳、背景返回、短暫斷線及背景通知。Email 登入信曾在測試模式實收並登入（2026-11-25）；冷備份與還原、Codex 真模型長回覆、OpenAI 相容閘道真上游長回覆與大型工具參數，以及原有兩個 Claude bot 的真模型回覆已驗證（2026-11-26）。目前新版 POCO 的 Podman FCM 實收、正式非測試模式 Email 寄碼驗碼與 Cockpit 管理頁實際點擊仍待驗收。** HA 基底映像目前需要 GHCR 讀取權限；Podman 衍生映像尚未推送 registry。
@@ -8,7 +10,7 @@ woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://gith
 
 ## 它怎麼運作
 
-Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.27`，以 digest 固定），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
+Podman 版直接執行 HA 外掛 rc.31 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
 2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
@@ -19,7 +21,7 @@ Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:
 
 - x86_64 主機（映像只有 amd64）、rootless Podman 4.9 以上（Ubuntu 24.04）、systemd user 與 linger。
 - 映像約 6.6 GiB，資料建議至少留 20 GB；容器預設上限 4 GiB 記憶體、2 核。
-- GHCR 讀取權限：先 `podman login ghcr.io`（read:packages 權杖），或安裝時加 `--gh-auth` 使用 gh CLI 的登入。
+- 本分支需先取得並核對 [HA rc.31 固定匯入映像](docs/rc31-import.md)；既有 GHCR 登入無法取代此步驟。
 
 ## 安裝
 
@@ -27,7 +29,7 @@ Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:
 git clone https://github.com/WOOWTECH/Woow_podman_woowtechbot.git
 cd Woow_podman_woowtechbot
 scripts/install.sh            # 第一次只會建立設定檔 ~/.config/woowtechbot/woowtechbot.env
-scripts/install.sh --gh-auth  # 看過設定後再執行一次：拉映像、建置、檢查設定、啟動
+scripts/install.sh            # 核對匯入映像並看過設定後：建置、檢查設定、啟動
 ```
 
 `install.sh` 可以重複執行，沒有變更就不會重啟。改了設定或密鑰後，再執行一次即可套用。

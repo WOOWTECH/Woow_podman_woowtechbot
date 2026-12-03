@@ -22,7 +22,7 @@ wtb_manifest_load() {
   WTB_B_SECRETS=$(wtb_manifest_value secrets "$dir/manifest.txt")
   [[ $WTB_B_FORMAT == woowtechbot-cold-v1 ]] || ql_die "unknown backup format in $dir"
   [[ $WTB_B_VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-[0-9]+$ ]] || ql_die "bad backup version"
-  [[ $WTB_B_BASE =~ ^ghcr\.io/woowtech/amd64-woowtechbot@sha256:[0-9a-f]{64}$ ]] || ql_die "bad backup base image pin"
+  [[ $WTB_B_BASE =~ ^(ghcr\.io/woowtech/amd64-woowtechbot@)?sha256:[0-9a-f]{64}$ ]] || ql_die "bad backup base image pin"
   [[ $WTB_B_MODE == plain || $WTB_B_MODE == age ]] || ql_die "bad backup mode"
   if [[ $WTB_B_MODE == age ]]; then
     [[ $WTB_B_RECIPIENT =~ ^age1[0-9a-z]+$ ]] || ql_die "bad backup recipient"
