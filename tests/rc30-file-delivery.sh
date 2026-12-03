@@ -5,7 +5,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 image=${1:?supply the locally built candidate image ID}
 [[ $image =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'expected immutable local image ID' >&2; exit 1; }
 actual_id=$(podman image inspect --format '{{.Id}}' "$image")
-[[ ${actual_id#sha256:} == ${image#sha256:} ]] || exit 1
+[[ ${actual_id#sha256:} == "${image#sha256:}" ]] || exit 1
 [[ $(podman image inspect --format '{{index .Config.Labels "io.woowtech.candidate"}}' "$image") == isolated-rc30 ]] || { echo 'expected isolated rc.30 candidate image' >&2; exit 1; }
 name="wtb-file-candidate-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; }
