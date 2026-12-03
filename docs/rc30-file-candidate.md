@@ -34,7 +34,31 @@ The first script starts the real Podman entrypoint with a disposable data volume
 checks that disabled managed MCP entries remain disabled after restart; the
 second runs both existing-file and `generate_file` delivery in separate clean,
 network-disabled containers with a scripted loopback model. The test fixtures
-are copied byte-for-byte from HA PR #47 at the commit above. Record the image
+are copied byte-for-byte from HA PR #47 commit
+`2c5fa8122ef77bcec54f205738c6482320a705a0`. Record the image
 IDs, fixture hashes and complete results. These tests do not establish real-model,
 installed-service, browser or phone acceptance. Do not publish, repin or deploy
 until the full HA and Podman acceptance and existing release gates are met.
+
+## Release integration still required
+
+This preparation is stacked on Podman PR #23 (`42e1427`); it is not an
+installable rc.30 release. `VERSION`, `scripts/common.sh`, and the normal
+`image/Containerfile` still describe rc.27-3. In particular, the normal
+Containerfile still applies the rc.27-only attachment overlay. Do not invoke
+the normal installer to test or deploy this candidate.
+
+Once the HA upstream publishes a pullable rc.30 image, resolve its registry
+manifest digest and verify its config ID and content against the final HA image
+above. Only then set the release pin and version together, replace the normal
+Containerfile's rc.27 overlay and skill with the already-tested rc.30 path,
+and reconcile the old overlay tests and #23 history. Build the resulting exact
+release image and repeat the isolated runtime and ten-format tests; an OCI
+transport archive digest is not a registry pin. The separate HA incremental
+features remain owned by the HA source team and are not part of this candidate.
+
+Before any production upgrade, establish current Podman service, data,
+backups, logins, managed MCP settings, capacity and sole writer; verify a
+recoverable backup and rollback image under the existing release procedure.
+Stop on unknown state. Nothing in these isolated results establishes those
+production prerequisites.
