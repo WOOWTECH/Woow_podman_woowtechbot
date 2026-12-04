@@ -98,6 +98,7 @@ const says = (frame, id, pattern, timeout = 90000) =>
       const direct = await page.request.get(`${base}/cockpit/@localhost/woowtechbot/manifest.json`);
       check(direct.status() === 404, `labviewer read the page's files: ${direct.status()}`);
       const overview = await (await page.locator('iframe[src*="/system/index.html"]').elementHandle()).contentFrame();
+      await overview.waitForFunction(() => typeof window.cockpit?.spawn === 'function', null, { timeout: 60000 });
       const spawned = await overview.evaluate(() => window.cockpit.spawn(['/usr/local/libexec/woowtech-cockpit-woowtechbot', 'state'],
         { superuser: 'require', err: 'message' }).then(() => 'ran', error => error.problem || error.message));
       check(spawned !== 'ran', 'labviewer ran the helper');
@@ -175,8 +176,8 @@ const says = (frame, id, pattern, timeout = 90000) =>
     check(!(await frame.content()).includes(code), 'the code is still in the page');
     await frame.locator('#browser-cancel').click();
     await says(frame, 'browser-state', '已取消');
-    check(!bot(['podman', 'exec', 'woowtechbot', 'node', '/opt/woowtechbot-podman/pair.cjs', 'list', '--json']).out.includes('labadmin'),
-      'the cancelled code is still pending');
+    const pending = JSON.parse(bot(['podman', 'exec', 'woowtechbot', 'node', '/opt/woowtechbot-podman/pair.cjs', 'list', '--json']).out);
+    check(!pending.some(entry => entry.label === 'Cockpit browser (labadmin)'), 'the cancelled browser code is still pending');
     step('back on the page: the code is gone from the screen and can be cancelled');
 
     await frame.locator('#browser-generate').click();
