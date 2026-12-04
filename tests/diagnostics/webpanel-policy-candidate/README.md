@@ -19,6 +19,10 @@
 - 套用後執行整個原測試檔：12 passed（原有 11 項與本次新增 1 項），0 failed；Node 24.22.3／Vitest 4.1.11。見 `green.log`。
 - happy-dom 輸出 iframe loading disabled 的 DOMException；測試回 0，但不執行 iframe 頁面或瀏覽器權限機制，不能視為真實拒絕定位或 302/307 redirect 驗證。
 
+HA 後續交付的共同測試套件 `4cfc7cb3919f90cd17d6780017129fb93ff4b29b`（基準 `49c44f1e`）ZIP 為 63,516 bytes、SHA-256 `9053bb5d84e123009d908a4f50cb1013207773a25ee24b2627d5053f2c473562`；manifest 為 5,869 bytes、SHA-256 `15db317bc9b8a9db7f5e5bdc8d2f1acf527d3b3f281614840c6e5f776c48a687`。已核對 16 個 overlay 檔案以及固定基準的 12 個既有依賴檔案大小與 SHA-256；這不是執行這些 overlay 瀏覽器測試的證明。
+
+使用 Node 24.22.3、無網路與來源唯讀容器，另外在固定 rc.31 `49c44f1e` 執行原有 `WebPanelPage.test.ts` 11 項及 `preview.security.test.ts` 13 項，全部通過、0 skipped；在 `dc3db7a7`＋0033 的隔離候選再次執行 `preview.security.test.ts`，13 項通過、0 skipped。這些仍是 happy-dom，沒有測瀏覽器的 iframe 權限。容器應設定 `NODE_ENV=test`；繼承映像的 production 設定時會在收集測試前失敗，並沒有執行任何測試。
+
 既有 Podman rc.31 source 未修改；測試 runner 使用本機現有 rc.31 image 作為 Node 可執行環境，`--network=none --read-only --pull=never`，不是建映像、升級或正式服務操作。
 
 ## 原線結果與剩餘風險
