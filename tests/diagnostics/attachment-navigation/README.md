@@ -8,6 +8,13 @@
 
 使用此固定提交 source、Podman rc.31-1 映像的 Node v24.22.3 及不連網的隔離容器，原 fixture 和設定未修改，測試為 **1 passed**。這仍是 happy-dom 搭配假 HTTP 與假 EventSource，不是真正瀏覽器、網路重連、伺服器或正式站端到端驗收；不代表 HA、PaaS 或 Podman 正式附件流程已通過，也不能確認現場根因。
 
+HA 後續另以既有授權管道交付兩組封裝，2026-12-04 均核對下載大小、整檔 SHA-256、內嵌清單與外部清單一致，並逐檔核對 SHA-256 和 Git blob：
+
+- 共用固定 source ZIP：177,099,259 bytes，SHA-256 `9317d22d25bc7294414ffdbf62771529efea7bbe7e43fa9f970f73d8bb0bf69b`；8,731 檔，raw 255,485,538 bytes，revision `49c44f1e7ca509d6d540a5401501bbd6c4a920e2`。其外部 manifest 為 2,258,418 bytes，SHA-256 `d8c32fcc34cdc9b6b6d684635b2267634fb2bc9a1f7d606939a65c2eb678fc11`。
+- HA 選定封裝輸入 ZIP：939,571 bytes，SHA-256 `01549339279d924236469d91f7f2bf1b09a191280f498b08e7fbe5e72258d953`；189 檔，raw 2,588,338 bytes，revision `3f977bd7f4fc4bb7e79ab60d533e9c1481c13e85`。其外部 manifest 為 49,230 bytes，SHA-256 `28a1b2df579573a5eccf9803e4d9ad2eb6f1a1d3af812ee72fb29ba49a0cb0a6`。這是選定的封裝輸入，並非完整 toolchain、HA 映像或已建置產物。
+
+上述逐檔核對確認交付 ZIP 與其 manifest 一致；既有測試是以同一固定 commit 另行取得的 Git archive 執行，並已比對四個相關前端檔案，並非從交付 ZIP 重新建置映像。
+
 在適用的隔離應用程式 source，先確認版本及相依環境，將 `attachment-ui-vitest.config.ts` 放在 source 根目錄、`attachment-snapshot-navigation.regression.test.ts` 放在 `src/components/`，再依該 source 的相依與版本要求執行：
 
 ```sh
