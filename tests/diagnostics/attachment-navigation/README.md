@@ -22,3 +22,5 @@ HA 後續另以既有授權管道交付兩組封裝，2026-12-04 均核對下載
 ```
 
 不同版本可能需要調整 fixture 和設定，應另外驗證 HTTP/SSE、真瀏覽器和實際附檔，不可把此測試當成端到端驗收。
+
+2026-12-06 對固定 rc.31 `49c44f1e` 加入 `attachment-live-render-gap.regression.test.ts`：以真實 StoreProvider／ChatView、happy-dom、假 HTTP 和假 EventSource 對照，順序到達的六筆附件全可見；人為將中間父事件延後，六筆附件都進入 state，父事件到達後後續五筆仍未顯示。兩項觀察斷言 2 passed、0 skipped，並不表示隱藏附件符合需求。這只揭示合成事件順序下的行為，不能證明正式站曾有事件遺漏或亂序，也不能推定根因。未測真實 SSE、瀏覽器、伺服器或重新載入；尚未取得 HA/PaaS 四情境完整實作，無法確定是否重疊。測試同樣放進隔離 source 的 `src/components/` 執行。
