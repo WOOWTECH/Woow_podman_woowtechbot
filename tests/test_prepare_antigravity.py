@@ -167,7 +167,7 @@ if [[ $1 == build ]]; then
   done
   exit 0
 fi
-if [[ $1 == run ]]; then [[ ${PROBE_FAIL:-0} != 1 ]]; exit $?; fi
+if [[ $1 == run ]]; then printf '%s\\n' "$@" > "$TEST_ROOT/run-args"; [[ ${PROBE_FAIL:-0} != 1 ]]; exit $?; fi
 if [[ $1 == tag ]]; then printf '%s\\n' "$@" > "$TEST_ROOT/tag-args"; exit 0; fi
 if [[ $1 == stop || $1 == rm ]]; then printf '%s\\n' "$*" >> "$TEST_ROOT/container-cleanup"; [[ ${CLEANUP_FAIL:-0} != 1 ]]; exit $?; fi
 exit 2
@@ -202,6 +202,7 @@ source "$LIB"
 ql_info() { :; }
 ql_warn() { printf '%s\\n' "$*" >&2; }
 ql_die() { printf '%s\\n' "$*" >&2; exit 1; }
+app_state_dir() { printf '%s/state' "$TEST_ROOT"; }
 ''' + script + '\n' + probe_script + '''
 if [[ ${TEST_ACTION:-build} == existing ]]; then
   wtb_check_existing_antigravity
@@ -265,6 +266,24 @@ fi
         changed = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing', 'IMAGE_CHANGED': '1'}, capture_output=True, text=True)
         self.assertNotEqual(changed.returncode, 0)
         self.assertIn('image tag changed during validation', changed.stderr)
+        receipt = self.root / 'state/verified-images' / ('0' * 64)
+        self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
+        receipt.unlink()
+        (self.root / 'run-args').unlink(missing_ok=True)
+        unverified = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing'}, capture_output=True, text=True)
+        self.assertNotEqual(unverified.returncode, 0)
+        self.assertIn('no local verification receipt', unverified.stderr)
+        self.assertFalse((self.root / 'run-args').exists())
+        receipt.write_text('corrupt\n')
+        receipt.chmod(0o600)
+        corrupted = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing'}, capture_output=True, text=True)
+        self.assertNotEqual(corrupted.returncode, 0)
+        self.assertFalse((self.root / 'run-args').exists())
+        receipt.unlink()
+        receipt.symlink_to(self.archive)
+        symlinked = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing'}, capture_output=True, text=True)
+        self.assertNotEqual(symlinked.returncode, 0)
+        self.assertFalse((self.root / 'run-args').exists())
 
 
 if __name__ == '__main__':
