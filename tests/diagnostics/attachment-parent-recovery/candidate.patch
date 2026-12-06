@@ -1,0 +1,371 @@
+--- a/src/state/store.tsx
++++ b/src/state/store.tsx
+@@ -21,6 +21,7 @@
+ import { patchedGroups, roomAnswers, snapshotPatch } from "./room-frames";
+ import { savedStateAction, type SavedOwner, type SavedSnapshot } from "./saved-state";
+ import { keepBotNavigation, keepGroupNavigation, navigatedSince, visibleMessages } from "./snapshot-navigation";
++import { recoverMissingParent } from "./missing-parent-recovery";
+ export { visibleMessages } from "./snapshot-navigation";
+ export { awayFromMainThread, botOpensTo, markedThread, openBot, openBotRow, openBotThread, openRoomThread, openThread, visibleNotificationThread, type ThreadTarget } from "./thread-navigation";
+ import type { TurnDigest } from "../../shared/digest";
+@@ -713,6 +714,7 @@
+   | { type: "markUnread"; botId: string }
+   | { type: "botPatched"; bot: BotAnnouncement; tasksPartial?: true }
+   | { type: "messageAdded"; threadId: string; message: Message }
++  | { type: "missingParentRecovered"; threadId: string; expectedMessages: Message[]; expectedLeaf: string; generation: number; messages: Message[]; activeLeafId: string }
+   | { type: "messagePatched"; threadId: string; message: Message }
+   | { type: "optimisticMessageRemoved"; threadId: string; sendId: string; restoreLeafId?: string | null }
+   | { type: "computerStart"; botId: string; start: ComputerStart | null }
+@@ -1162,6 +1164,14 @@
+       }));
+       const demoted = Boolean(before.defaultBot) && !action.bot.defaultBot;
+       return reconcileModelVariantSessions(demoted ? { ...patched, notice: { kind: "note" as const, botName: null, text: t("defaultBot.demoted", { name: action.bot.name }) } } : patched);
++    }
++    case "missingParentRecovered": {
++      const bot = state.bots.find((candidate) => candidate.threadId === action.threadId);
++      if (!bot || bot.messages !== action.expectedMessages || bot.activeLeafId !== action.expectedLeaf ||
++          (state.transcriptGeneration[action.threadId] ?? 0) !== action.generation) return state;
++      return updateBot(bumpTranscriptGeneration(state, action.threadId), bot.id, (current) => ({
++        ...current, messages: action.messages, activeLeafId: action.activeLeafId,
++      }));
+     }
+     case "messageAdded": {
+       const bot = state.bots.find((b) => b.threadId === action.threadId);
+@@ -3008,6 +3018,54 @@
+     let hydrated = false;
+     let hydrationPromise: Promise<boolean> | null = null;
+     let rehydrateRequested = false;
++    const recoveryInFlight = new Map<string, AbortController>();
++    const recoveryRecent = new Map<string, number>();
++    const scheduleMissingParentRecovery = (threadId: string) => {
++      const now = Date.now();
++      for (const [key, time] of recoveryRecent) if (now - time >= 30_000) recoveryRecent.delete(key);
++      if (recoveryInFlight.has(threadId) || recoveryRecent.has(threadId) || recoveryInFlight.size >= 4) return;
++      recoveryRecent.set(threadId, now);
++      if (recoveryRecent.size > 64) recoveryRecent.delete(recoveryRecent.keys().next().value!);
++      const controller = new AbortController();
++      recoveryInFlight.set(threadId, controller);
++      const timer = setTimeout(async () => {
++        if (!alive || !hydrated || controller.signal.aborted) { recoveryInFlight.delete(threadId); return; }
++        store.flushFrames();
++        const start = store.getState();
++        const bot = start.bots.find(candidate => candidate.threadId === threadId && candidate.id === start.selectedId);
++        if (!bot?.activeLeafId || bot.awaitingThreadSnapshot || bot.switchingTo) { recoveryInFlight.delete(threadId); return; }
++        const navigation = selectionRevision.current;
++        const generation = start.transcriptGeneration[threadId] ?? 0;
++        const timeout = setTimeout(() => controller.abort(), 5_000);
++        try {
++          for (let attempt = 0; attempt < 2; attempt++) {
++            store.flushFrames();
++            const before = store.getState();
++            const held = before.bots.find(candidate => candidate.threadId === threadId && candidate.id === bot.id);
++            if (!alive || !hydrated || controller.signal.aborted || selectionRevision.current !== navigation || before.selectedId !== bot.id ||
++                !held?.activeLeafId || held.switchingTo || held.awaitingThreadSnapshot || (before.transcriptGeneration[threadId] ?? 0) !== generation) return;
++            const messages = held.messages, leaf = held.activeLeafId;
++            const page = await api<unknown>(`/api/threads/${encodeURIComponent(threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}`, { background: true, signal: controller.signal });
++            if (!alive || !hydrated || controller.signal.aborted) return;
++            store.flushFrames();
++            const current = store.getState();
++            const latest = current.bots.find(candidate => candidate.threadId === threadId && candidate.id === bot.id);
++            if (selectionRevision.current !== navigation || current.selectedId !== bot.id || !latest || latest.switchingTo || latest.awaitingThreadSnapshot ||
++                (current.transcriptGeneration[threadId] ?? 0) !== generation) return;
++            if (latest.messages !== messages || latest.activeLeafId !== leaf) continue;
++            const recovered = recoverMissingParent(messages, leaf, page);
++            if (recovered) rawDispatch({ type: "missingParentRecovered", threadId, expectedMessages: messages, expectedLeaf: leaf, generation, ...recovered });
++            return;
++          }
++        } catch {
++          // Keep the current transcript when the background read cannot establish the active branch.
++        } finally {
++          clearTimeout(timeout);
++          recoveryInFlight.delete(threadId);
++        }
++      }, 0);
++      controller.signal.addEventListener("abort", () => { clearTimeout(timer); recoveryInFlight.delete(threadId); }, { once: true });
++    };
+     const pendingFrames: ServerFrame[] = [];
+     let handleFrame: (frame: ServerFrame) => void;
+     const hydrate = (): Promise<boolean> => {
+@@ -3068,6 +3126,13 @@
+           rawDispatch({ type: "botQueues", queues: frame.queues });
+           break;
+         case "message": {
++          const current = store.getState();
++          const bot = current.bots.find(candidate => candidate.threadId === frame.threadId && candidate.id === current.selectedId);
++          const message = frame.message as Message;
++          if (hydrated && bot && !bot.awaitingThreadSnapshot && !bot.switchingTo && message?.parentId &&
++              !bot.messages.some(held => held.id === message.id || held.id === message.parentId)) {
++            scheduleMissingParentRecovery(frame.threadId);
++          }
+           rawDispatch({ type: "messageAdded", threadId: frame.threadId, message: frame.message as Message });
+           rawDispatch({ type: "forkPanelMessage", threadId: frame.threadId, message: frame.message as Message });
+           if (frame.message?.role === "user" && typeof frame.message.queueId === "string") {
+@@ -3221,6 +3286,7 @@
+     });
+     return () => {
+       alive = false;
++      for (const controller of recoveryInFlight.values()) controller.abort();
+       clearTimeout(hydrationFallback);
+       for (const refresh of peripheralRefresh.values()) {
+         if (refresh.timer) clearTimeout(refresh.timer);
+--- /dev/null
++++ b/src/state/missing-parent-recovery.ts
+@@ -0,0 +1,41 @@
++import type { Message } from "./store";
++
++/** Only an authoritative leaf on the current branch can advance the transcript. */
++export function recoverMissingParent(current: readonly Message[], leaf: string | null | undefined, page: unknown): { messages: Message[]; activeLeafId: string } | null {
++  if (!leaf || !page || typeof page !== "object") return null;
++  const answer = page as { messages?: unknown; activeLeafId?: unknown };
++  if (!Array.isArray(answer.messages) || typeof answer.activeLeafId !== "string") return null;
++  const server = answer.messages as Message[];
++  const local = new Map(current.map(message => [message.id, message]));
++  const byId = new Map(local);
++  const seen = new Set<string>();
++  for (const message of server) {
++    if (!message || typeof message.id !== "string" || !message.id || seen.has(message.id) ||
++        (message.parentId != null && typeof message.parentId !== "string") ||
++        (message.role !== "bot" && message.role !== "user") || typeof message.kind !== "string" ||
++        typeof message.at !== "number" || !Number.isFinite(message.at)) return null;
++    seen.add(message.id);
++    const existing = local.get(message.id);
++    if (existing && (existing.parentId ?? null) !== (message.parentId ?? null)) return null;
++    if (!existing) byId.set(message.id, message);
++  }
++  if (!seen.has(answer.activeLeafId) || answer.activeLeafId === leaf) return null;
++  const visited = new Set<string>();
++  let cursor: string | null | undefined = answer.activeLeafId;
++  while (cursor && cursor !== leaf) {
++    if (visited.has(cursor)) return null;
++    visited.add(cursor);
++    cursor = byId.get(cursor)?.parentId;
++  }
++  if (cursor !== leaf) return null;
++  const messages = [...current];
++  for (let index = server.length - 1; index >= 0; index--) {
++    const message = server[index]!;
++    if (local.has(message.id)) continue;
++    const next = server[index + 1];
++    const before = next ? messages.findIndex(item => item.id === next.id) : -1;
++    messages.splice(before < 0 ? messages.length : before, 0, message);
++    local.set(message.id, message);
++  }
++  return { messages, activeLeafId: answer.activeLeafId };
++}
+--- /dev/null
++++ b/src/state/missing-parent-recovery.test.ts
+@@ -0,0 +1,27 @@
++import { describe, expect, it } from "vitest";
++import type { Message } from "./store";
++import { recoverMissingParent } from "./missing-parent-recovery";
++
++const line = (id: string, parentId: string | null): Message => ({ id, parentId, at: 1, role: "bot", kind: "text", text: id });
++const root = line("root", null), a = line("a", "root"), gap = line("gap", "a"), b = line("b", "gap"), c = line("c", "b");
++
++describe("missing parent recovery", () => {
++  it("inserts an authoritative missing parent in order and retains existing objects", () => {
++    const result = recoverMissingParent([root, a, b, c], "a", { messages: [root, a, gap, b, c], activeLeafId: "c" });
++    expect(result?.messages.map(message => message.id)).toEqual(["root", "a", "gap", "b", "c"]);
++    expect(result?.messages[3]).toBe(b);
++    expect(result?.activeLeafId).toBe("c");
++  });
++  it("rejects a divergent branch and a partial page that cannot connect to the current leaf", () => {
++    const other = line("other", "root");
++    expect(recoverMissingParent([root, a], "a", { messages: [root, other], activeLeafId: "other" })).toBeNull();
++    expect(recoverMissingParent([root, a], "a", { messages: [b, c], activeLeafId: "c" })).toBeNull();
++  });
++  it("rejects cycles, conflicting parent data, duplicates and malformed pages", () => {
++    expect(recoverMissingParent([root, a], "a", { messages: [line("x", "y"), line("y", "x")], activeLeafId: "x" })).toBeNull();
++    expect(recoverMissingParent([root, a, b], "a", { messages: [line("b", "root")], activeLeafId: "b" })).toBeNull();
++    expect(recoverMissingParent([root, a], "a", { messages: [b, b], activeLeafId: "b" })).toBeNull();
++    expect(recoverMissingParent([root, a], "a", { messages: {}, activeLeafId: "b" })).toBeNull();
++    expect(recoverMissingParent([root, a], "a", { messages: [{ id: "b", parentId: "a" }], activeLeafId: "b" })).toBeNull();
++  });
++});
+--- /dev/null
++++ b/src/components/attachment-live-recovery.regression.test.ts
+@@ -0,0 +1,184 @@
++// @vitest-environment happy-dom
++import { createElement, type Dispatch } from 'react';
++import { flushSync } from 'react-dom';
++import { createRoot, type Root } from 'react-dom/client';
++import { afterEach, expect, it, vi } from 'vitest';
++import type { Action, AppState, Bot, Message } from '@/state/store';
++
++vi.mock('./DesktopCapabilities', async (original) => ({
++  ...await original<typeof import('./DesktopCapabilities')>(),
++  useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: true, platform: 'other' }, localComputer: { available: false } }, ready: true }),
++}));
++vi.mock('@/lib/analytics', () => ({ track: vi.fn() }));
++vi.mock('@/lib/cloud-guest', () => ({ useCanWriteIn: () => true, useReactor: () => 'user' }));
++vi.mock('@/lib/interface-mode', () => ({ useAdvancedMode: () => false, setAdvancedMode: vi.fn() }));
++
++class FixtureEventSource {
++  static current: FixtureEventSource;
++  onopen: (() => void) | null = null;
++  onerror: (() => void) | null = null;
++  onmessage: ((event: { data: string; lastEventId?: string }) => void) | null = null;
++  constructor(readonly url: string) { FixtureEventSource.current = this; }
++  close() {}
++  send(frame: object, id?: string) { this.onmessage?.({ data: JSON.stringify(frame), lastEventId: id }); }
++}
++const { StoreProvider, useStore } = await import('@/state/store');
++const { useStoreSelector } = await import('@/state/store-select');
++const { ChatView } = await import('./ChatView');
++const tasks = ['a', 'b'].map(threadId => ({ threadId, title: threadId, createdAt: 1, approvalMode: 'ask' as const }));
++const rootMessage = (threadId: string): Message => ({ id: `root-${threadId}`, parentId: null, at: 1, role: 'user', kind: 'text', text: `Request ${threadId}` });
++const attachment = (id: string, parentId: string, name: string): Message => ({
++  id, parentId, at: 2, role: 'bot', kind: 'text', text: '',
++  attachments: [{ kind: 'file', path: `/fixture/${name}`, name, mime: 'application/pdf' }],
++});
++const bot = (threadId: string, messages: Message[]): Bot => ({
++  id: 'bot', threadId, name: 'Fixture', title: '', description: '', color: 'green',
++  notifications: false, unread: false, messages, activeLeafId: messages.at(-1)?.id ?? null,
++  tasks, modelSelection: { instanceId: 'fake', model: 'fixture' },
++});
++const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
++let state!: AppState;
++let dispatch!: Dispatch<Action>;
++function Observe() { ({ state, dispatch } = useStore()); return null; }
++function Shell() {
++  const current = useStoreSelector(s => s.bots.find(b => b.id === 'bot'));
++  return current ? createElement(ChatView, { bot: current }) : null;
++}
++let root: Root | undefined;
++let container: HTMLDivElement | undefined;
++afterEach(() => {
++  if (root) flushSync(() => root!.unmount());
++  container?.remove();
++  root = undefined;
++  vi.unstubAllGlobals();
++});
++
++const activity: Message = { id: 'activity', parentId: 'file-1', at: 3, role: 'bot', kind: 'text', text: 'middle activity' };
++const first = attachment('file-1', 'root-a', 'file1.pdf');
++const later = Array.from({length: 5}, (_, n) => attachment(`file-${n + 2}`, n === 0 ? 'activity' : `file-${n + 1}`, `file${n + 2}.pdf`));
++const all = [rootMessage('a'), first, activity, ...later];
++const deliver = (message: Message) => FixtureEventSource.current.send({kind: 'message', threadId: 'a', message});
++let requests: Array<{resolve: (value: Response) => void, reject: (error: Error) => void}>;
++async function mountRecovery() {
++  requests = [];
++  vi.stubGlobal('EventSource', FixtureEventSource);
++  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
++    const path = String(input);
++    if (path.startsWith('/api/bots?')) return json({bots: [bot('a', [rootMessage('a'), first])], groups: []});
++    if (path.startsWith('/api/threads/a/messages?')) return new Promise<Response>((resolve, reject) => { requests.push({resolve, reject}); });
++    if (path.startsWith('/api/bots/bot/tasks/b?')) return json({bot: bot('b', [rootMessage('b')])});
++    if (path.startsWith('/api/instances')) return json({instances: []});
++    if (path.startsWith('/api/routines')) return json({routines: [], runs: []});
++    if (path.startsWith('/api/webhooks')) return json({webhooks: [], attempts: []});
++    if (path.startsWith('/api/')) return json({});
++    throw new Error(`Unexpected request ${path}`);
++  });
++  container = document.createElement('div'); document.body.append(container); root = createRoot(container);
++  flushSync(() => root!.render(createElement(StoreProvider, null, createElement(Observe), createElement(Shell))));
++  FixtureEventSource.current.send({kind: 'hello', resumed: false, cursor: 'fixture:0'});
++  await vi.waitFor(() => expect(state.hydrated).toBe(true));
++  await vi.waitFor(() => expect(container!.textContent).toContain('file1.pdf'));
++}
++const page = (messages: Message[] = all, activeLeafId = 'file-6') => json({messages, activeLeafId, hasMore: false});
++
++it('repairs a missing-parent chain using the authoritative snapshot without duplicating the attachments', async () => {
++  await mountRecovery();
++  for (const msg of later) deliver(msg);
++  await vi.waitFor(() => expect(state.bots[0].messages.some(m => m.id === 'file-6')).toBe(true));
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  expect(container!.textContent).not.toContain('file6.pdf');
++  requests[0].resolve(page());
++  await vi.waitFor(() => expect(container!.textContent).toContain('file6.pdf'));
++  expect(state.bots[0].activeLeafId).toBe('file-6');
++  expect(state.bots[0].messages.filter(m => /^file-[1-6]$/.test(m.id))).toHaveLength(6);
++  expect(requests).toHaveLength(1);
++});
++
++it('does not request recovery for an ordinary known off-branch insertion', async () => {
++  await mountRecovery();
++  deliver(attachment('off-branch', 'root-a', 'other.pdf'));
++  await vi.waitFor(() => expect(state.bots[0].messages.some(m => m.id === 'off-branch')).toBe(true));
++  await new Promise(resolve => setTimeout(resolve, 100));
++  expect(requests).toHaveLength(0);
++  expect(state.bots[0].activeLeafId).toBe('file-1');
++  expect(container!.textContent).not.toContain('other.pdf');
++});
++
++it('discards a snapshot if the person switches to another thread during the request', async () => {
++  await mountRecovery();
++  deliver(later[0]);
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  flushSync(() => dispatch({type: 'switchTask', botId: 'bot', threadId: 'b'}));
++  await vi.waitFor(() => expect(state.bots[0].threadId).toBe('b'));
++  requests[0].resolve(page());
++  await new Promise(resolve => setTimeout(resolve, 100));
++  expect(state.bots[0].threadId).toBe('b');
++  expect(state.bots[0].messages.map(m => m.id)).toEqual(['root-b']);
++  expect(container!.textContent).not.toContain('file6.pdf');
++});
++
++it('does not overwrite a branch chosen during the request', async () => {
++  await mountRecovery();
++  const other = {...attachment('other', 'root-a', 'other.pdf'), at: 20};
++  deliver(other);
++  await vi.waitFor(() => expect(state.bots[0].messages.some(m => m.id === 'other')).toBe(true));
++  deliver(later[0]);
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  flushSync(() => dispatch({type: 'switchBranch', botId: 'bot', threadId: 'a', messageId: 'other'}));
++  expect(state.bots[0].activeLeafId).toBe('other');
++  requests[0].resolve(page());
++  await new Promise(resolve => setTimeout(resolve, 100));
++  expect(state.bots[0].activeLeafId).toBe('other');
++  expect(container!.textContent).toContain('other.pdf');
++});
++
++it('does not overwrite a newly received message with a stale snapshot', async () => {
++  await mountRecovery();
++  for (const msg of later) deliver(msg);
++  await vi.waitFor(() => expect(state.bots[0].messages.some(m => m.id === 'file-6')).toBe(true));
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  const live = attachment('live', 'file-1', 'live.pdf');
++  deliver(live);
++  await vi.waitFor(() => expect(container!.textContent).toContain('live.pdf'));
++  requests[0].resolve(page());
++  await new Promise(resolve => setTimeout(resolve, 100));
++  expect(state.bots[0].activeLeafId).toBe('live');
++  expect(container!.textContent).toContain('live.pdf');
++});
++
++it('rechecks once if the late parent arrives while the first snapshot is in flight', async () => {
++  await mountRecovery();
++  for (const msg of later) deliver(msg);
++  await vi.waitFor(() => expect(state.bots[0].messages.some(m => m.id === 'file-6')).toBe(true));
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  deliver(activity);
++  await vi.waitFor(() => expect(state.bots[0].activeLeafId).toBe('activity'));
++  requests[0].resolve(page());
++  await vi.waitFor(() => expect(requests).toHaveLength(2));
++  requests[1].resolve(page());
++  await vi.waitFor(() => expect(container!.textContent).toContain('file6.pdf'));
++  expect(state.bots[0].activeLeafId).toBe('file-6');
++  expect(requests).toHaveLength(2);
++});
++
++it('does not follow an authoritative leaf on a different branch', async () => {
++  await mountRecovery();
++  deliver(later[0]);
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  const other = attachment('other', 'root-a', 'other.pdf');
++  requests[0].resolve(page([rootMessage('a'), first, other], 'other'));
++  await new Promise(resolve => setTimeout(resolve, 100));
++  expect(state.bots[0].activeLeafId).toBe('file-1');
++  expect(container!.textContent).not.toContain('other.pdf');
++});
++
++it('leaves the transcript intact when recovery fails', async () => {
++  await mountRecovery();
++  deliver(later[0]);
++  await vi.waitFor(() => expect(requests).toHaveLength(1));
++  requests[0].resolve(new Response('{}', {status: 503}));
++  await new Promise(resolve => setTimeout(resolve, 100));
++  expect(state.bots[0].activeLeafId).toBe('file-1');
++  expect(container!.textContent).toContain('file1.pdf');
++  expect(requests).toHaveLength(1);
++});
