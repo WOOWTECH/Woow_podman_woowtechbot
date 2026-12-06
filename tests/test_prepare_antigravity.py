@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -284,6 +285,90 @@ fi
         symlinked = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing'}, capture_output=True, text=True)
         self.assertNotEqual(symlinked.returncode, 0)
         self.assertFalse((self.root / 'run-args').exists())
+
+
+    def test_install_pins_the_verified_image_before_installing_the_units(self):
+        install = (Path(__file__).resolve().parents[1] / 'scripts' / 'install.sh').read_text()
+        checked = install.index('wtb_check_settings "$WTB_VERIFIED_IMAGE_ID"')
+        pinned = install.index('wtb_pin_image "$WTB_VERIFIED_IMAGE_ID"')
+        installed = install.index('ql_install_files "$WORK/out"')
+        pulled = install.index('ql_pull_images "$WORK/out"')
+        self.assertLess(checked, pinned)
+        self.assertLess(pinned, installed)
+        self.assertLess(pinned, pulled)
+
+    def pin_run(self, image_id, **extra_env):
+        repo = Path(__file__).resolve().parents[1]
+        install = (repo / 'scripts' / 'install.sh').read_text()
+        start = install.index('wtb_pin_image() {')
+        end = install.index('\n# ---- 1. host preflight', start)
+        work = self.root / 'work'
+        if not work.exists():
+            (work / 'src').mkdir(parents=True)
+            (work / 'out').mkdir()
+            for pattern in ('*.container', '*.volume', '*.network'):
+                for unit in (repo / 'quadlet').glob(pattern):
+                    shutil.copy2(unit, work / 'src')
+        fake_bin = self.root / 'pin-bin'
+        fake_bin.mkdir(exist_ok=True)
+        podman = fake_bin / 'podman'
+        podman.write_text('#!/bin/bash\nexit 1\n')  # no podman secret exists, so no Secret= lines
+        podman.chmod(0o755)
+        shell = '''set -euo pipefail
+source "$LIB"
+source "$REPO/scripts/render-args.sh"
+ql_info() { :; }
+ql_die() { printf '%s\\n' "$*" >&2; exit 1; }
+ql_dryrun() { printf '%s\\n' "$*" >> "$TEST_ROOT/dryrun-calls"; [[ ${DRYRUN_FAIL:-0} != 1 ]]; }
+RENDER_ENV=$REPO/config/woowtechbot.env.example
+QL_ENV_MODE_CHECK=0 ql_env_load "$RENDER_ENV"
+if [[ ! -e $WORK/out/woowtechbot.container ]]; then
+  RENDER_ARGS=()
+  render_args "$RENDER_ENV"
+  ql_render "$WORK/src" "$RENDER_ENV" "$REPO/quadlet/render-vars" "$WORK/out" "${RENDER_ARGS[@]}"
+fi
+''' + install[start:end] + '\nwtb_pin_image "$PIN_ID"\n'
+        env = {**os.environ, 'LIB': str(repo / 'scripts/lib/quadlet-lib.sh'), 'REPO': str(repo),
+               'WORK': str(work), 'TEST_ROOT': str(self.root), 'PIN_ID': image_id,
+               'PATH': str(fake_bin) + ':' + os.environ['PATH'], **extra_env}
+        return subprocess.run(['bash', '-c', shell], env=env, capture_output=True, text=True), work
+
+    def test_pin_replaces_the_rendered_unit_with_the_verified_image_id(self):
+        image_id = 'ab' + '0' * 61 + '7'
+        before_run, work = self.pin_run('')  # an empty ID is refused; this also renders the tag form once
+        self.assertNotEqual(before_run.returncode, 0)
+        self.assertIn('the verified image ID is invalid', before_run.stderr)
+        unit = work / 'out' / 'woowtechbot.container'
+        tag_form = unit.read_text()
+        self.assertRegex(tag_form, r'(?m)^Image=localhost/woowtechbot-podman:\S+$')
+        for bad in ('sha256:' + image_id, image_id.upper(), image_id[:-1], image_id + '0', '../' + image_id):
+            with self.subTest(bad=bad):
+                refused, _ = self.pin_run(bad)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('the verified image ID is invalid', refused.stderr)
+                self.assertEqual(unit.read_text(), tag_form)
+                self.assertFalse((work / 'out-pinned').exists())
+        failed, _ = self.pin_run(image_id, DRYRUN_FAIL='1')
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('failed the Quadlet dry-run; nothing was installed', failed.stderr)
+        self.assertEqual(unit.read_text(), tag_form, 'a failed dry-run must leave the first render in place')
+        self.assertFalse((work / 'out-pinned').exists(), 'a failed dry-run must not leave its directory behind')
+        done, _ = self.pin_run(image_id)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        pinned_text = unit.read_text()
+        self.assertIn('Image=sha256:' + image_id + '\n', pinned_text)
+        self.assertNotIn('Image=localhost/', pinned_text)
+        changed = [line for line in pinned_text.splitlines() if line not in tag_form.splitlines()]
+        self.assertEqual(changed, ['Image=sha256:' + image_id], 'only the Image= line may change')
+        self.assertEqual(len(pinned_text.splitlines()), len(tag_form.splitlines()))
+        self.assertFalse((work / 'out-pinned').exists())
+        self.assertEqual(sorted(path.name for path in (work / 'out').iterdir()),
+                         ['woowtechbot-data.volume', 'woowtechbot.container', 'woowtechbot.network'])
+        calls = (self.root / 'dryrun-calls').read_text().splitlines()
+        self.assertEqual(len(calls), 2, 'refused IDs never reach the dry-run; only the failed and the final run do')
+        for call in calls:
+            self.assertIn('--verify', call)
+            self.assertTrue(call.startswith(str(work / 'out-pinned')))
 
 
 if __name__ == '__main__':

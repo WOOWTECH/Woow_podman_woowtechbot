@@ -185,6 +185,24 @@ wtb_check_existing_antigravity() {
   fi
 }
 
+# wtb_pin_image <image-id>: render the units again so that they start the verified image by its ID.
+# The version tag is only a name: anything that runs podman as this user can move it, and systemd
+# resolves it again at every restart. The ID cannot move. Everything else is rendered from the same
+# inputs as before; the pinned set must pass the same dry-run before it replaces the first render.
+wtb_pin_image() {
+  local image_id=$1 pinned=$WORK/out-pinned
+  [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die 'cannot pin the units: the verified image ID is invalid'
+  mkdir -- "$pinned" || ql_die 'cannot create the directory for the pinned units'
+  render_args "$RENDER_ENV" "$image_id"
+  ql_render "$WORK/src" "$RENDER_ENV" "$REPO/quadlet/render-vars" "$pinned" "${RENDER_ARGS[@]}"
+  ql_dryrun "$pinned" --verify --ref-dir "$HOME/.config/containers/systemd" || {
+    rm -rf -- "$pinned"
+    ql_die 'the units pinned to the verified image failed the Quadlet dry-run; nothing was installed'
+  }
+  rm -rf -- "$WORK/out" || ql_die 'cannot replace the rendered units with the pinned ones'
+  mv -- "$pinned" "$WORK/out" || ql_die 'cannot replace the rendered units with the pinned ones'
+}
+
 # ---- 1. host preflight ------------------------------------------------------------------------
 ql_preflight "$PODMAN_MIN"
 [[ $(uname -m) == x86_64 ]] || ql_die "the woowtechbot image exists for amd64 (x86_64) only"
@@ -244,9 +262,11 @@ elif wtb_build_image; then
 fi
 if [[ $dry == 1 ]]; then
   ql_info "[dry-run] the settings check needs the built image and the env file; skipped"
+  ql_info "[dry-run] a real run then pins the unit to the ID of the verified image (Image=sha256:<id>)"
 elif podman image exists "$WTB_IMAGE" && [[ -f $ENV_FILE ]]; then
   if ((image_rebuilt == 0)); then wtb_check_existing_antigravity; fi
   wtb_check_settings "$WTB_VERIFIED_IMAGE_ID"
+  wtb_pin_image "$WTB_VERIFIED_IMAGE_ID"
 else
   ql_die "$WTB_IMAGE is missing after the build"
 fi
