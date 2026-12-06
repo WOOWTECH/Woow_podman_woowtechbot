@@ -6,12 +6,23 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG WTB_VERSION
 ARG BASE_IMAGE
+COPY --from=antigravity /runtime/agy_acp_server.par /opt/woowtechbot-antigravity/agy_acp_server.par
+COPY --from=antigravity /runtime/localharness_external /opt/woowtechbot-antigravity/localharness_external
 COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
 # Fail the build, not the first start, when a future base no longer has what entry.cjs and brand.cjs
 # rely on. brand.cjs checks that the base ships the transparent bubble helmet icons of
 # /opt/woowtechbot-podman/brand (HA has since 0.1.7-rc.27) with ?v=<hash of the file> on every icon address; on
 # an older base (rc.26: white tile; rc.25 and older: PaaS woowtech bot) it puts them in place first.
-RUN test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
+RUN test "$BASE_IMAGE" = 'sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c' && \
+    test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
+    chmod 0755 /opt/woowtechbot-antigravity && \
+    test "$(find /opt/woowtechbot-antigravity -mindepth 1 -maxdepth 1 | wc -l)" -eq 2 && \
+    test -x /opt/woowtechbot-antigravity/agy_acp_server.par && \
+    test -x /opt/woowtechbot-antigravity/localharness_external && \
+    test ! -L /opt/woowtechbot-antigravity/agy_acp_server.par && test ! -L /opt/woowtechbot-antigravity/localharness_external && \
+    printf '%s\n' '7e06ec4aab6dcff53911a16c124692bc95c8848b2a1fd3220be6f67dbe7efafb  /opt/woowtechbot-antigravity/agy_acp_server.par' \
+      '55b2d1d8206d3f38353cdba3c5c5d087cd718241b90500bce4f8009f64495285  /opt/woowtechbot-antigravity/localharness_external' | sha256sum -c - && \
+    node -e 'const s=require("fs").readFileSync("/app/dist-server/index.js","utf8"); for (const v of ["agy-acp-server-1.4.3-linux-x86_64.zip","0634ce5306ba92c932945455e7a83fda78e2d99c33fa8aa6ee0566206a382714","336846435","927707135","133926136"]) if (!s.includes(v)) throw Error("Antigravity pin differs from base");' && \
     chmod 0644 /opt/woowtechbot-podman/*.cjs /opt/woowtechbot-podman/brand/* && \
     node --check /opt/woowtechbot-podman/entry.cjs && node --check /opt/woowtechbot-podman/pair.cjs && \
     node --check /opt/woowtechbot-podman/healthcheck.cjs && node /opt/woowtechbot-podman/entry.cjs --self-test && \
@@ -20,6 +31,7 @@ RUN test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbo
     test -s /app/dist-server/file-render-documents.py && test -s /app/dist-server/file-render-video.py && \
     command -v ffmpeg && command -v ffprobe && command -v libreoffice && \
     command -v espeak-ng && espeak-ng --version
+ENV PATH="/opt/woowtechbot-antigravity:${PATH}"
 LABEL io.woowtech.app="woowtechbot" org.opencontainers.image.version="${WTB_VERSION}" \
       io.woowtech.base-image="${BASE_IMAGE}" \
       org.opencontainers.image.source="https://github.com/WOOWTECH/Woow_podman_woowtechbot"

@@ -2,15 +2,17 @@
 # scripts/render-args.sh: values computed from ~/.config/woowtechbot/woowtechbot.env. Sourced by
 # scripts/install.sh and tests/dryrun.sh, so CI renders exactly what a host gets.
 #
-# render_args <envfile>: QL_ENV is already loaded from <envfile>; sets RENDER_ARGS=(KEY=VALUE...) and
-# validates the values that are rendered straight from the env file.
+# render_args <envfile> [image-id]: QL_ENV is already loaded from <envfile>; sets RENDER_ARGS=(KEY=VALUE...)
+# and validates the values that are rendered straight from the env file. Without an image ID the unit
+# starts the version tag (CI and dry runs). With the 64-hex ID of the image that install.sh has verified
+# it starts exactly that image (Image=sha256:<id>), so a tag that is moved later cannot change it.
 #
 # Secret= lines are rendered for the optional credentials that exist as podman secrets on this
 # host (mounted root-only: the bots run as the image's maus user and must not read them). The
 # test-only knob WTB_RENDER_ASSUME_SECRETS=all renders every line without asking podman, so CI can
 # check the syntax; on a host, a secret that does not exist would stop the container from starting.
 render_args() {
-  local bind port pport prefix version image published secret lines=''
+  local bind port pport prefix version image published secret lines='' image_id=${2:-}
   bind=$(ql_env_get WOOW_WTB_BIND)
   ql_assert_match WOOW_WTB_BIND "$bind" 'all|[0-9]{1,3}(\.[0-9]{1,3}){3}'
   port=$(ql_env_get WOOW_WTB_PORT)
@@ -27,6 +29,10 @@ render_args() {
   if [[ $bind == all ]]; then prefix=''; else prefix="$bind:"; fi
   version=$(<"$REPO/VERSION")
   image=localhost/woowtechbot-podman:$version
+  if [[ -n $image_id ]]; then
+    [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die "render_args: the image ID to pin is not 64 lowercase hex characters"
+    image=sha256:$image_id
+  fi
   published=''
   [[ -z $(ql_env_get WTB_PUBLISHED_URL "") ]] || published="PublishPort=$prefix$pport:8081"
   for secret in woowtechbot-signin-relay-token woowtechbot-signin-access-client-secret \

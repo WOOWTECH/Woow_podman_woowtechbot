@@ -74,16 +74,37 @@ wtb_pull_base() {
 wtb_build_image() {
   if [[ ${1:-} != --force ]] && podman image exists "$WTB_IMAGE"; then return 1; fi
   if [[ $dry == 1 ]]; then ql_info "[dry-run] would build $WTB_IMAGE"; return 1; fi
+  local runtime_context graph image_id
+  local -a archive_args=()
+  mkdir -p "$REPO/.build" || ql_die 'cannot create the Antigravity build directory'
+  runtime_context=$(mktemp -d "$REPO/.build/antigravity.XXXXXX") || ql_die 'cannot create the Antigravity temporary build context'
+  ql_cleanup antigravity_context rm -rf -- "$runtime_context"
+  ql_info 'downloading and verifying the official Antigravity runtime for the image'
+  graph=$(podman info --format '{{.Store.GraphRoot}}') || ql_die 'cannot locate the Podman image store'
+  if [[ -n ${WTB_ANTIGRAVITY_ARCHIVE:-} ]]; then archive_args=(--archive "$WTB_ANTIGRAVITY_ARCHIVE"); fi
+  python3 "$REPO/scripts/prepare-antigravity.py" "$runtime_context" "$graph" "${archive_args[@]}" || ql_die 'Antigravity runtime preparation failed; image was not built'
   ql_info "building $WTB_IMAGE on $WTB_BASE_TAG"
   podman build --pull=never --network=none -f "$REPO/image/Containerfile" \
+    --build-context "antigravity=$runtime_context" \
     --build-arg "BASE_IMAGE=$WTB_BASE_IMAGE" --build-arg "WTB_VERSION=$WTB_VERSION" \
-    -t "$WTB_IMAGE" "$REPO/image" >/dev/null || ql_die "building $WTB_IMAGE failed"
+    --iidfile "$runtime_context/image-id" "$REPO/image" >/dev/null || ql_die "building $WTB_IMAGE failed"
+  image_id=$(cat "$runtime_context/image-id") || ql_die 'cannot read the built image ID'
+  image_id=${image_id#sha256:}
+  [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die 'the built image ID is invalid'
+  wtb_check_antigravity "$image_id" "$runtime_context"
+  wtb_record_verified_image "$image_id"
+  podman tag "$image_id" "$WTB_IMAGE" || ql_die 'cannot tag the verified image'
+  WTB_VERIFIED_IMAGE_ID=$image_id
+  if ! rm -rf -- "$runtime_context"; then
+    ql_warn 'could not remove the Antigravity temporary build context; cleanup will be retried at exit'
+  fi
+  return 0
 }
 
 # wtb_check_settings: the container's own check (the HA Supervisor schema and the add-on's
 # validators) in a throwaway container without network, before any unit changes.
 wtb_check_settings() {
-  local s
+  local s image=${1:-$WTB_IMAGE}
   local -a args=(--rm --network=none --env-file "$ENV_FILE" --tmpfs "/run/woowtechbot:rw,mode=0700,size=1m")
   for s in "${WTB_SECRETS[@]}"; do
     if podman secret exists "$s"; then args+=(--secret "$s,type=mount,uid=0,gid=0,mode=0400"); fi
@@ -92,8 +113,94 @@ wtb_check_settings() {
   if ((dry)); then
     for s in "${sets[@]}"; do args+=(-e "$s"); done
   fi
-  podman run "${args[@]}" "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check >/dev/null \
+  podman run "${args[@]}" "$image" node /opt/woowtechbot-podman/entry.cjs --check >/dev/null \
     || ql_die "the settings were refused (see the lines above); nothing was installed"
+}
+
+# Verify the newly built image's actual runtime without network, credentials, or the data volume.
+wtb_check_antigravity() {
+  local image_id=$1 runtime_context=$2 container_id=''
+  if ! timeout --signal=TERM --kill-after=10 120 podman run --rm --network=none --read-only --user maus \
+    --memory=1g --cpus=1 --pids-limit=128 --cidfile "$runtime_context/probe.cid" \
+    --tmpfs /tmp:rw,mode=1777,size=1g --entrypoint node "$image_id" \
+    /opt/woowtechbot-podman/antigravity-check.cjs; then
+    if [[ -f $runtime_context/probe.cid ]]; then
+      container_id=$(cat "$runtime_context/probe.cid") || container_id=''
+      if [[ $container_id =~ ^[0-9a-f]{64}$ ]]; then
+        timeout 15 podman stop --time=5 "$container_id" >/dev/null 2>&1 \
+          || ql_warn "could not stop disposable Antigravity probe $container_id; it may already have exited, check it"
+        timeout 15 podman rm "$container_id" >/dev/null 2>&1 \
+          || ql_warn "could not remove disposable Antigravity probe $container_id; it may already have been removed, check it"
+      fi
+    fi
+    ql_die 'Antigravity runtime validation failed; the existing image tag was not changed'
+  fi
+}
+
+# This local receipt prevents accidental use of unverified images. A process
+# with the same host UID can alter the checkout, the receipt and Podman store.
+wtb_record_verified_image() {
+  local image_id=$1 dir receipt_tmp
+  dir=$(app_state_dir)/verified-images
+  mkdir -p "$dir" || ql_die 'cannot create the image verification directory'
+  [[ -d $dir && ! -L $dir && -O $dir ]] || ql_die 'image verification directory is not owned by this user'
+  chmod 700 "$dir" || ql_die 'cannot protect the image verification directory'
+  receipt_tmp=$(mktemp "$dir/.receipt.XXXXXX") || ql_die 'cannot create the image verification receipt'
+  ql_cleanup antigravity_receipt rm -f -- "$receipt_tmp"
+  printf '%s\n' 'wtb-antigravity-image-v1' "$image_id" "$WTB_VERSION" "$WTB_BASE_IMAGE" > "$receipt_tmp" \
+    || ql_die 'cannot write the image verification receipt'
+  chmod 600 "$receipt_tmp" || ql_die 'cannot protect the image verification receipt'
+  mv -f -- "$receipt_tmp" "$dir/$image_id" || ql_die 'cannot save the image verification receipt'
+}
+
+wtb_has_verified_image() {
+  local image_id=$1 dir receipt expected mode
+  dir=$(app_state_dir)/verified-images
+  receipt=$dir/$image_id
+  [[ -d $dir && ! -L $dir && -O $dir && -f $receipt && ! -L $receipt && -O $receipt ]] || return 1
+  mode=$(stat -c '%a' "$receipt") || return 1
+  [[ $mode == 600 ]] || return 1
+  expected=$(printf '%s\n' 'wtb-antigravity-image-v1' "$image_id" "$WTB_VERSION" "$WTB_BASE_IMAGE")
+  [[ $(cat "$receipt") == "$expected" ]]
+}
+
+# An existing tag may have been imported or built by another tool. Check its
+# immutable ID before applying units rather than assuming the tag was vetted.
+wtb_check_existing_antigravity() {
+  local probe_context image_id current_id
+  image_id=$(podman image inspect --format '{{.Id}}' "$WTB_IMAGE") || ql_die 'cannot inspect the existing image'
+  image_id=${image_id#sha256:}
+  [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die 'the existing image ID is invalid'
+  wtb_has_verified_image "$image_id" || ql_die 'the existing image has no local verification receipt; run again with --rebuild'
+  mkdir -p "$REPO/.build" || ql_die 'cannot create the Antigravity probe directory'
+  probe_context=$(mktemp -d "$REPO/.build/antigravity-probe.XXXXXX") || ql_die 'cannot create the Antigravity probe directory'
+  ql_cleanup antigravity_probe_context rm -rf -- "$probe_context"
+  wtb_check_antigravity "$image_id" "$probe_context"
+  current_id=$(podman image inspect --format '{{.Id}}' "$WTB_IMAGE") || ql_die 'cannot recheck the existing image'
+  current_id=${current_id#sha256:}
+  [[ $current_id == "$image_id" ]] || ql_die 'the image tag changed during validation; retry the installation'
+  WTB_VERIFIED_IMAGE_ID=$image_id
+  if ! rm -rf -- "$probe_context"; then
+    ql_warn 'could not remove the Antigravity probe directory; cleanup will be retried at exit'
+  fi
+}
+
+# wtb_pin_image <image-id>: render the units again so that they start the verified image by its ID.
+# The version tag is only a name: anything that runs podman as this user can move it, and systemd
+# resolves it again at every restart. The ID cannot move. Everything else is rendered from the same
+# inputs as before; the pinned set must pass the same dry-run before it replaces the first render.
+wtb_pin_image() {
+  local image_id=$1 pinned=$WORK/out-pinned
+  [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die 'cannot pin the units: the verified image ID is invalid'
+  mkdir -- "$pinned" || ql_die 'cannot create the directory for the pinned units'
+  render_args "$RENDER_ENV" "$image_id"
+  ql_render "$WORK/src" "$RENDER_ENV" "$REPO/quadlet/render-vars" "$pinned" "${RENDER_ARGS[@]}"
+  ql_dryrun "$pinned" --verify --ref-dir "$HOME/.config/containers/systemd" || {
+    rm -rf -- "$pinned"
+    ql_die 'the units pinned to the verified image failed the Quadlet dry-run; nothing was installed'
+  }
+  rm -rf -- "$WORK/out" || ql_die 'cannot replace the rendered units with the pinned ones'
+  mv -- "$pinned" "$WORK/out" || ql_die 'cannot replace the rendered units with the pinned ones'
 }
 
 # ---- 1. host preflight ------------------------------------------------------------------------
@@ -153,10 +260,13 @@ if ((rebuild)); then
 elif wtb_build_image; then
   image_rebuilt=1
 fi
-if podman image exists "$WTB_IMAGE" && [[ -f $ENV_FILE ]]; then
-  wtb_check_settings
-elif [[ $dry == 1 ]]; then
+if [[ $dry == 1 ]]; then
   ql_info "[dry-run] the settings check needs the built image and the env file; skipped"
+  ql_info "[dry-run] a real run then pins the unit to the ID of the verified image (Image=sha256:<id>)"
+elif podman image exists "$WTB_IMAGE" && [[ -f $ENV_FILE ]]; then
+  if ((image_rebuilt == 0)); then wtb_check_existing_antigravity; fi
+  wtb_check_settings "$WTB_VERIFIED_IMAGE_ID"
+  wtb_pin_image "$WTB_VERIFIED_IMAGE_ID"
 else
   ql_die "$WTB_IMAGE is missing after the build"
 fi

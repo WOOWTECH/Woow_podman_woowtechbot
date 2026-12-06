@@ -1,0 +1,50 @@
+{
+ "schema": "woowtech.podman.rc31-2-deployed.v1",
+ "recordedAtUtc": "2026-12-06T12:25:00Z",
+ "scope": "The formal Podman instance moved from 0.1.7-rc.31-1 to 0.1.7-rc.31-2: Google's official Antigravity ACP runtime 1.4.3 is built into the image (verified download, offline build, offline probe), and the unit now starts the verified image by its ID instead of a movable tag. One restart; no model sign-in, phone or push event.",
+ "ownerWords": [
+  "可以去合併了",
+  "並且去更新woowtechopenclaw podman 的版本的來實測",
+  "也要推送源頭GitHub"
+ ],
+ "image": {
+  "ref": "localhost/woowtechbot-podman:0.1.7-rc.31-2",
+  "imageId": "d7a4b1a4ed6d63beaa548cc964177e428f3d2bc80dac7ff06feadc8060a02a1d",
+  "unitImage": "sha256:d7a4b1a4ed6d63beaa548cc964177e428f3d2bc80dac7ff06feadc8060a02a1d (the installed unit and podman ps show the ID, not the tag)",
+  "base": "sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c (verified HA import 0.1.7-rc.31, unchanged)",
+  "runtime": "Google Antigravity ACP 1.4.3 linux-x64; archive 336846435 bytes, SHA-256 0634ce5306ba92c932945455e7a83fda78e2d99c33fa8aa6ee0566206a382714; both members checked again inside the image build",
+  "commit": "f21145f"
+ },
+ "deployment": {
+  "backupBefore": "backup-20261206-121152 (cold backup; the bot was stopped for about 20 seconds)",
+  "command": "scripts/install.sh with the settings unchanged, run from the pull request worktree",
+  "idleBeforeSwitch": "4 bots, none busy, no running task",
+  "stoppedAtLocal": "2026-12-06 20:14:14 +08",
+  "startedAtLocal": "2026-12-06 20:14:15 +08",
+  "installerSeconds": 116,
+  "installerNote": "download and verification, build, offline probe, pinned render and check, restart; the bot itself was stopped for about a second",
+  "service": "active, NRestarts 0, healthy",
+  "limitsUnchanged": "3 GiB memory, 2 CPUs",
+  "botsBeforeAfter": "identical (4 bots)",
+  "devicesBeforeAfter": "identical (5 sessions)",
+  "smoke": "tests/smoke.sh --no-pairing 21/21",
+  "public": "scripts/check-public.sh 20/20 (read-only, no pairing code made)",
+  "appReportsAntigravity": "available, version 1.4.3, not signed in (the same as before the switch; the runtime in /data was not touched)",
+  "rerun": "scripts/install.sh again: 9 seconds, 0 of 3 files changed, nothing restarted (start time unchanged); the existing image was checked by its receipt and the offline ACP probe",
+  "rollbackImageKept": "localhost/woowtechbot-podman:0.1.7-rc.31-1 (924b3e48e9c38f649d7a0172ebc280f85cb84719fd6166c9cc395c10c046c953)",
+  "diskFreeBeforeAfter": "19 GiB to 17 GiB"
+ },
+ "freshInstallCheck": {
+  "method": "a throwaway container from each image, no network, empty data volume; both removed afterwards",
+  "rc31-1": "Antigravity unavailable (the settings page has to install it first)",
+  "rc31-2": "Antigravity available, not signed in (ready for the owner to sign in)"
+ },
+ "rollbackRehearsal": "Dry run only: scripts/install.sh --dry-run of the previous main (0.1.7-rc.31-1, e1edf66) finds the units valid and reports woowtechbot.container changed (back to the tag); nothing was applied. A real rollback was not run.",
+ "limits": [
+  "Google sign-in and a model answer were not tested: they need the owner's own Google account (Settings, AI, Google Gemini (Antigravity)).",
+  "A real rollback, and a restart of the pinned unit after the version tag was moved, were not run on the formal instance.",
+  "The image is built on each host from Google's official download; publishing a prebuilt image needs the licence owner's confirmation first.",
+  "The build prints Home directory not accessible: Permission denied; it comes from espeak-ng --version in the existing image checks and is harmless.",
+  "Someone with the same user account can change the receipts or the image store; that is outside this protection."
+ ]
+}

@@ -15,7 +15,8 @@ After=network-online.target
 
 [Container]
 ContainerName=woowtechbot
-# Built by scripts/install.sh; the tag is the repo VERSION file.
+# Built by scripts/install.sh. Rendered as is (CI, --dry-run) the tag is the repo VERSION file; an
+# install renders it again as sha256:<ID of the image it verified>, so a tag moved later changes nothing.
 Image=@@WTB_IMAGE@@
 Pull=never
 Network=woowtechbot.network

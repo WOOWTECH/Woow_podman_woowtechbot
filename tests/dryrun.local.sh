@@ -66,3 +66,30 @@ bad_env port 's/^WOOW_WTB_PORT=.*/WOOW_WTB_PORT=99999/'
 bad_env same 's/^WOOW_WTB_PUBLISHED_PORT=.*/WOOW_WTB_PUBLISHED_PORT=18799/'
 bad_env memory 's/^WOOW_WTB_MEMORY=.*/WOOW_WTB_MEMORY=lots/'
 bad_env bind 's/^WOOW_WTB_BIND=.*/WOOW_WTB_BIND=localhost/'
+
+# The unit an install writes: scripts/install.sh renders the units again with the ID of the image it
+# verified (wtb_pin_image), so the same checks run on that render. The ID below is a stand-in.
+render_pinned() { # render_pinned <stage> <envfile> <out> <image-id>
+  local -a RENDER_ARGS=()
+  ql_env_load "$2"
+  render_args "$2" "$4"
+  ql_render "$1" "$2" "$VARS" "$3" "${RENDER_ARGS[@]}"
+}
+pin_id=$(printf 'ab%062d' 7)
+mkdir -p "$WORK/pinned/src" "$WORK/pinned/out"
+cp -p -- "${base[@]}" "$WORK/pinned/src/"
+variants=$((variants + 1))
+echo "== pinned (${#base[@]} files, env ${EXAMPLE_ENV#"$REPO"/}, Image=sha256:<id>)"
+if (render_pinned "$WORK/pinned/src" "$EXAMPLE_ENV" "$WORK/pinned/out" "$pin_id") \
+  && ql_lint_policy "$WORK/pinned/out" && ql_dryrun "$WORK/pinned/out" --verify "${REFARGS[@]}"; then
+  echo "ok   pinned"
+else
+  echo "FAIL pinned"
+  failures=$((failures + 1))
+fi
+check "a pinned render starts the verified image by its ID" has_line pinned $unit "Image=sha256:$pin_id"
+check "the pinned unit differs from the tag render in the Image= line only" bash -c \
+  "[[ \$(diff '$WORK/example/out/$unit' '$WORK/pinned/out/$unit' | grep -c '^[<>]') == 2 ]]"
+mkdir -p "$WORK/bad-pin.out"
+refuses_bad_pin() { ! (render_pinned "$WORK/pinned/src" "$EXAMPLE_ENV" "$WORK/bad-pin.out" "sha256:$pin_id") >/dev/null 2>&1; }
+check "a malformed image ID is refused" refuses_bad_pin
