@@ -1,0 +1,10 @@
+[Unit]
+Description=woowtechbot scheduled cold backup
+Documentation=https://github.com/WOOWTECH/Woow_podman_woowtechbot
+OnFailure=woowtechbot-backup-email.service
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/scripts/backup-scheduled.sh
+SuccessExitStatus=75
+TimeoutStartSec=30min

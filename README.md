@@ -224,6 +224,20 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 備份會放在 `~/.local/share/woow-backups/woowtechbot/backup-<時間>/`，包含資料磁碟匯出、設定檔、版本資訊和 SHA-256 校驗值。資料磁碟有 bot、對話、附件、模型登入與裝置登入狀態，所以目錄設為 0700、檔案設為 0600，搬到別處時也要保持私密。備份時會停止 bot，避免 SQLite 等檔案在寫入中被複製；若原本是執行中，完成後會啟動並檢查健康。備份不自動刪除。
 
+每日冷備份目前**禁止安裝及執行**：必須先完成可持有至服務停止的應用維護鎖。`scripts/backup-scheduled.sh --check-only` 仍可檢查現況，但不保證之後仍閒置；`scripts/backup-schedule-install.sh status` 可查看計時器狀態。草稿規劃每天台北時間 01:20 嘗試、成功後執行 `restore.sh --verify-only`。失敗通知的程式與 systemd 單元已提供，但正式寄件設定、通知單元安裝和實際收信驗收尚未完成；異地備份也尚未接上排程。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。
+
+排程備份的保留策略目前僅供預覽，尚未自動執行。設計上只在新備份驗證通過後，清理 `scheduled/` 中超過 7 天且不是最近 7 份的完整備份；清理前逐檔檢查 SHA-256。損壞、額外檔案、符號連結和非標準名稱不列入預覽；手動備份與還原前備份不受影響。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽。**`--apply` 目前被程式阻擋**：隔離實驗確認選取後若有程序替換同名目錄，可能刪除未核驗的目錄；詳見 [清理競態核對](docs/validation/retention-concurrent-replacement-20261206.md)。修復與並行情境驗證完成前，只能預覽。
+
+目前外部冷備份尚未接入應用的維護鎖：閒置檢查到停止服務之間仍可能剛好收到新工作，該工作可能被中斷。`scripts/backup-scheduled.sh --check-only` 只檢查現況，不建立備份；不保證下一刻仍閒置。計時器使用安裝時的程式庫路徑，請勿刪除該工作目錄；工作目錄版本與正在執行的映像不同時會略過，升級後應同步更新並確認排程狀態。
+
+應用內的工作區備份已有維護鎖，但目前外部冷備份尚無可持有該鎖直到服務停止的介面。`podman run --rm --network=none -i --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) --input-type=module < tests/maintenance-gate.mjs` 可在隔離容器測底層鎖的忙碌、拒絕新工作、釋放與失敗復原行為；這不代表已接通外部冷備份，也不驗證應用所有入口。
+
+控制通道實驗可用 `podman run --rm --network=none --user 0 --mount type=bind,src="$PWD/tests/maintenance-private-socket.cjs",dst=/tmp/maintenance-private-socket.cjs,ro=true --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) /tmp/maintenance-private-socket.cjs` 執行。它在拋棄式容器驗證私人 Unix socket 拒絕非管理程序、忙碌時拒絕鎖定，以及控制連線斷開後鎖仍保持。這只是實驗，尚未連接應用或排程；實際應用背景事件也需要排空，不能只依靠目前的鎖。
+
+現有失敗通知程式使用一般 SMTP 寄信，不能使用只接受登入驗證碼的代寄端點。若要沿用 PaaS 使用的公司郵件系統，仍須先取得可供本主機使用的一般郵件介面與相應權限；現有程式尚未接上 PaaS 內部的寄信服務，詳見 [PaaS 郵件接入狀態](docs/backup-email-paas.md)。
+
+取得可用的 SMTP 設定後，複製 `config/backup-notify.ini.example` 到 `~/.config/woowtechbot/backup-notify.ini`，設成 0600 並填入資料；`security` 只接受 `starttls` 或 `tls`。SMTP 密碼另存為 `~/.config/woowtechbot/backup-smtp-password`，檔案須屬於執行使用者且為 0600，不要放在設定檔或命令列。可在主機終端以 `systemd-ask-password` 交互輸入並用 `umask 077` 建檔。設定完成後用 `bash scripts/backup-email-test.sh` 寄出明確標示的測試信，並由收件人確認；測試成功只代表 SMTP 伺服器接受，不能單憑程式輸出認定已送達。正式排程未啟用前，不會自動發出備份失敗信。
+
 一般備份不包含 Podman 密鑰，適合同一台主機還原，既有密鑰會保留。如果要帶到另一台主機、連公司代寄信和通道密鑰也一起還原，先用 `age-keygen -o 私鑰檔` 建立密鑰組，妥善保管私鑰，然後用 `age-keygen -y 私鑰檔` 取得公鑰：
 
 ```bash
@@ -233,6 +247,8 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 ```
 
 私鑰要另外保存；遺失後無法解開加密備份。密鑰內容透過管線加密，備份目錄不會出現密鑰明文。若不選 `--with-secrets`，還原時保留目前主機上的密鑰。搬到另一台主機時，先取得與備份相同的 HA 映像版本、執行 `scripts/install.sh --gh-auth` 安裝，再還原；外部 DNS 與 Cloudflare 路由需另外指向新主機。還原可接受同一個 HA 映像的不同 Podman 修訂版，不會自動跨 HA 映像版本還原。
+
+已加密的完整備份可在確定目的地及私鑰保管方式後，使用 `bash scripts/backup-offsite.sh 備份目錄 --identity 私鑰檔 --remote 遠端名稱:目的地` 上傳。指令拒絕明文備份，會驗證私鑰、備份格式、資料與密鑰；複製到全新目錄後再次下載逐檔比對，最後才建立 `OFFSITE-COMPLETE` 標記。失敗可能留下沒有標記的未完成目錄，不自動刪除；還原時只選有標記的目錄，下載備份檔後排除該標記，再執行 `restore.sh --verify-only`。遠端只有加密資料及未加密的備份中繼資料（包括版本和密鑰名稱），不會上傳私鑰。此流程尚未接上排程，也尚未對正式異地儲存實測。
 
 還原會先校驗，再停止 bot，另存一份 `pre-restore-<時間>/`，接著匯入資料、設定並重啟驗收。失敗會嘗試從這份舊資料自動回退；請保留它，直到確認服務與資料正常。`scripts/uninstall.sh --purge` 仍使用舊式的最後資料卷匯出，不包含 Podman 密鑰；要完整保存密鑰，請先做加密冷備份。
 
