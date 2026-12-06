@@ -171,6 +171,8 @@ podman exec --user maus -e HOME=/data woowtechbot openmausbot access remove 信�
 
 如果主機無法連到 Google，可以先從官方來源取得與本版相符的封存檔，再執行 `WTB_ANTIGRAVITY_ARCHIVE=/path/to/archive.zip scripts/install.sh`；安裝程式仍會核對完全相同的大小與 SHA-256。建構前會檢查暫存目錄及 Podman 映像儲存位置的可用空間；同一個檔案系統會合併估算。未來更新基底時，需同步核對應用程式內的版本固定值及預裝檔案，再重新驗收。
 
+安裝程式會在主機私有狀態目錄依映像 ID 保存驗證紀錄，重跑時先核對紀錄再讀取設定用的 secrets。若同名映像是從其他地方匯入，沒有這台主機的紀錄，需以 `scripts/install.sh --rebuild` 重新建構及驗證；舊版回復仍須保留對應的映像與 checkout。此紀錄防止誤用未驗證映像，不能防止同一主機使用者自行修改本機程式及容器儲存。
+
 安裝後到「設定 → AI → Google Gemini（Antigravity）」登入自己的 Google 帳號，再選擇該帳號提供的模型。執行環境預裝不等於帳號已登入或模型已通過驗收；各帳號仍各自授權。若原資料目錄已有應用程式管理的對應 runtime，應用程式會先使用既有版本與帳號資料。
 
 ## 選用的模型請求閘道（llm-gw）
