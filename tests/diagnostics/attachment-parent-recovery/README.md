@@ -1,6 +1,6 @@
 # rc31 附件缺父事件：source-only 候選
 
-**隔離初版已被獨立審查指出阻擋缺陷，不適合合併或部署；不會被 Podman build 執行或套入正式映像。** 必須先閱讀 [REVIEW.md](REVIEW.md)：初版對循環與訊息結構的檢查不完整，以下原實驗報告中的概括應以審查結果為準。`candidate.patch` 保留供重現及後續修正。
+**隔離初版已被獨立審查指出阻擋缺陷，不適合合併或部署；不會被 Podman build 執行或套入正式映像。** 必須先閱讀 [REVIEW.md](REVIEW.md)：初版對循環與訊息結構的檢查不完整，以下原實驗報告中的概括應以審查結果為準。`candidate.patch` 保留供重現；修訂試驗見 [REVISION.md](REVISION.md) 與 `revised-candidate.patch`，仍有明確未解限制，不適合部署。
 
 ## 來源與範圍
 
