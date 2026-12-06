@@ -216,7 +216,7 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 每日冷備份目前**禁止安裝及執行**：必須先完成可持有至服務停止的應用維護鎖。`scripts/backup-scheduled.sh --check-only` 仍可檢查現況，但不保證之後仍閒置；`scripts/backup-schedule-install.sh status` 可查看計時器狀態。草稿規劃每天台北時間 01:20 嘗試、成功後執行 `restore.sh --verify-only`。失敗通知的程式與 systemd 單元已提供，但正式寄件設定、通知單元安裝和實際收信驗收尚未完成；異地備份也尚未接上排程。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。
 
-排程備份的保留清理程式已完成，但因排程停用，尚未自動執行。設計上只在新備份驗證通過後，清理 `scheduled/` 中超過 7 天且不是最近 7 份的完整備份；清理前逐檔檢查 SHA-256。損壞、額外檔案、符號連結和非標準名稱都不自動刪除；手動備份與還原前備份不受影響。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽，不加 `--apply` 不會刪除。 **不要執行 `--apply`**：隔離實驗確認選取後若有程序替換同名目錄，可能刪除未核驗的目錄；詳見 [清理競態核對](docs/validation/retention-concurrent-replacement-20261206.md)。修復與並行情境驗證完成前，只能預覽。
+排程備份的保留策略目前僅供預覽，尚未自動執行。設計上只在新備份驗證通過後，清理 `scheduled/` 中超過 7 天且不是最近 7 份的完整備份；清理前逐檔檢查 SHA-256。損壞、額外檔案、符號連結和非標準名稱不列入預覽；手動備份與還原前備份不受影響。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽。**`--apply` 目前被程式阻擋**：隔離實驗確認選取後若有程序替換同名目錄，可能刪除未核驗的目錄；詳見 [清理競態核對](docs/validation/retention-concurrent-replacement-20261206.md)。修復與並行情境驗證完成前，只能預覽。
 
 目前外部冷備份尚未接入應用的維護鎖：閒置檢查到停止服務之間仍可能剛好收到新工作，該工作可能被中斷。`scripts/backup-scheduled.sh --check-only` 只檢查現況，不建立備份；不保證下一刻仍閒置。計時器使用安裝時的程式庫路徑，請勿刪除該工作目錄；工作目錄版本與正在執行的映像不同時會略過，升級後應同步更新並確認排程狀態。
 

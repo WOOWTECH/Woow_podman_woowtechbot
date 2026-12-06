@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Prune only scheduled backup directories after a successful verified backup.
+"""Preview scheduled backup directories eligible for future retention cleanup.
 
-Never run on the general backup directory: scheduled backups use a dedicated folder.
+Deletion is disabled pending a fix for concurrent directory replacement.
 """
 import argparse
 import datetime as dt
 import hashlib
 from pathlib import Path
 import re
-import shutil
 import stat
 
 NAME = re.compile(r'^backup-(\d{8}-\d{6})(?:-\d+)?$')
@@ -73,13 +72,13 @@ def eligible(root, keep=7, min_days=7, now=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    parser.add_argument('--apply', action='store_true', help='remove eligible directories; default is preview')
+    parser.add_argument('--apply', action='store_true', help='disabled until concurrent replacement is handled safely')
     args = parser.parse_args()
+    if args.apply:
+        parser.error('automatic deletion is disabled until concurrent directory replacement is handled safely; preview is still available')
     root = args.root
     for item in eligible(root):
-        print(('removing ' if args.apply else 'would remove ') + item.name, flush=True)
-        if args.apply:
-            shutil.rmtree(item)
+        print('would remove ' + item.name, flush=True)
 
 
 if __name__ == '__main__':

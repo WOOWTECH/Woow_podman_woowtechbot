@@ -64,7 +64,7 @@ class Retention(unittest.TestCase):
         with self.assertRaises(ValueError):
             retention.eligible(self.root, min_days=1, now=self.now)
 
-    def test_apply_removes_only_old_verified_scheduled_backup(self):
+    def test_apply_is_blocked_and_preserves_all_backups(self):
         real_now = datetime.now(timezone.utc)
         self.now = real_now
         survivors = [self.backup(day) for day in range(7)]
@@ -73,8 +73,10 @@ class Retention(unittest.TestCase):
         (damaged / 'manifest.txt').write_text('damaged')
         manual = self.root.parent / 'backup-20200101-000000'
         manual.mkdir()
-        subprocess.run([sys.executable, str(SCRIPT), str(self.root), '--apply'], check=True, capture_output=True)
-        self.assertFalse(old.exists())
+        result = subprocess.run([sys.executable, str(SCRIPT), str(self.root), '--apply'], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('automatic deletion is disabled', result.stderr)
+        self.assertTrue(old.exists())
         self.assertTrue(damaged.exists())
         self.assertTrue(manual.exists())
         self.assertTrue(all(p.exists() for p in survivors))
