@@ -165,6 +165,14 @@ podman exec --user maus -e HOME=/data woowtechbot openmausbot access remove 信�
 
 驗收：收件匣收到 8 碼驗證碼並成功登入一次；同一碼再用會被拒（401）。通過後才由管理員關掉測試模式。憑證最長 365 天，到期前要換發。
 
+## Google Gemini（Antigravity）
+
+首次建構 Podman 映像時，安裝程式會從 Google 下載與此版本應用程式相容的 Antigravity ACP 執行環境，核對固定大小與 SHA-256 後放入映像；建構本身仍不連網。下載約 337 MB，解壓後約 1.06 GB，建構暫存與映像都需要額外空間。下載或校驗失敗時，安裝會停止，不會套用不完整的映像。
+
+如果主機無法連到 Google，可以先從官方來源取得與本版相符的封存檔，再執行 `WTB_ANTIGRAVITY_ARCHIVE=/path/to/archive.zip scripts/install.sh`；安裝程式仍會核對完全相同的大小與 SHA-256。建構前會檢查暫存目錄及 Podman 映像儲存位置的可用空間；同一個檔案系統會合併估算。未來更新基底時，需同步核對應用程式內的版本固定值及預裝檔案，再重新驗收。
+
+安裝後到「設定 → AI → Google Gemini（Antigravity）」登入自己的 Google 帳號，再選擇該帳號提供的模型。執行環境預裝不等於帳號已登入或模型已通過驗收；各帳號仍各自授權。若原資料目錄已有應用程式管理的對應 runtime，應用程式會先使用既有版本與帳號資料。
+
 ## 選用的模型請求閘道（llm-gw）
 
 這是容器內的模型請求轉送程式，預設關閉。模型請求沒有指定輸出長度時，它會補上上限，避免上游服務採用過小的預設值而截斷回覆或工具參數。已指定的上限會照原樣轉送；`WTB_LLM_GW_MAX_TOKENS` 也會傳給應用程式的 OpenAI 相容模型驅動，預設是 32000。
