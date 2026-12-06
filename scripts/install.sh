@@ -89,7 +89,8 @@ wtb_build_image() {
     --build-arg "BASE_IMAGE=$WTB_BASE_IMAGE" --build-arg "WTB_VERSION=$WTB_VERSION" \
     --iidfile "$runtime_context/image-id" "$REPO/image" >/dev/null || ql_die "building $WTB_IMAGE failed"
   image_id=$(cat "$runtime_context/image-id") || ql_die 'cannot read the built image ID'
-  [[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || ql_die 'the built image ID is invalid'
+  image_id=${image_id#sha256:}
+  [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die 'the built image ID is invalid'
   wtb_check_antigravity "$image_id" "$runtime_context"
   podman tag "$image_id" "$WTB_IMAGE" || ql_die 'cannot tag the verified image'
   if ! rm -rf -- "$runtime_context"; then
@@ -124,11 +125,32 @@ wtb_check_antigravity() {
     if [[ -f $runtime_context/probe.cid ]]; then
       container_id=$(cat "$runtime_context/probe.cid") || container_id=''
       if [[ $container_id =~ ^[0-9a-f]{64}$ ]]; then
-        podman stop --time=5 "$container_id" >/dev/null 2>&1 || true
-        podman rm "$container_id" >/dev/null 2>&1 || true
+        timeout 15 podman stop --time=5 "$container_id" >/dev/null 2>&1 \
+          || ql_warn "could not stop disposable Antigravity probe $container_id; it may already have exited, check it"
+        timeout 15 podman rm "$container_id" >/dev/null 2>&1 \
+          || ql_warn "could not remove disposable Antigravity probe $container_id; it may already have been removed, check it"
       fi
     fi
     ql_die 'Antigravity runtime validation failed; the existing image tag was not changed'
+  fi
+}
+
+# An existing tag may have been imported or built by another tool. Check its
+# immutable ID before applying units rather than assuming the tag was vetted.
+wtb_check_existing_antigravity() {
+  local probe_context image_id current_id
+  image_id=$(podman image inspect --format '{{.Id}}' "$WTB_IMAGE") || ql_die 'cannot inspect the existing image'
+  image_id=${image_id#sha256:}
+  [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die 'the existing image ID is invalid'
+  mkdir -p "$REPO/.build" || ql_die 'cannot create the Antigravity probe directory'
+  probe_context=$(mktemp -d "$REPO/.build/antigravity-probe.XXXXXX") || ql_die 'cannot create the Antigravity probe directory'
+  ql_cleanup antigravity_probe_context rm -rf -- "$probe_context"
+  wtb_check_antigravity "$image_id" "$probe_context"
+  current_id=$(podman image inspect --format '{{.Id}}' "$WTB_IMAGE") || ql_die 'cannot recheck the existing image'
+  current_id=${current_id#sha256:}
+  [[ $current_id == "$image_id" ]] || ql_die 'the image tag changed during validation; retry the installation'
+  if ! rm -rf -- "$probe_context"; then
+    ql_warn 'could not remove the Antigravity probe directory; cleanup will be retried at exit'
   fi
 }
 
@@ -191,6 +213,7 @@ elif wtb_build_image; then
 fi
 if podman image exists "$WTB_IMAGE" && [[ -f $ENV_FILE ]]; then
   wtb_check_settings
+  if ((image_rebuilt == 0)) && [[ $dry != 1 ]]; then wtb_check_existing_antigravity; fi
 elif [[ $dry == 1 ]]; then
   ql_info "[dry-run] the settings check needs the built image and the env file; skipped"
 else

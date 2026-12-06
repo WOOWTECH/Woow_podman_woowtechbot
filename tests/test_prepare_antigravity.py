@@ -153,6 +153,11 @@ class PrepareAntigravity(unittest.TestCase):
         podman = fake_bin / 'podman'
         podman.write_text('''#!/bin/bash
 if [[ $1 == image && $2 == exists ]]; then exit 1; fi
+if [[ $1 == image && $2 == inspect ]]; then
+  if [[ ${IMAGE_CHANGED:-0} == 1 && -e "$TEST_ROOT/inspected" ]]; then printf '%064d\\n' 1; else printf '%064d\\n' 0; fi
+  touch "$TEST_ROOT/inspected"
+  exit 0
+fi
 if [[ $1 == info ]]; then printf '%s\\n' "$TEST_ROOT"; exit 0; fi
 if [[ $1 == build ]]; then
   printf '%s\\n' "$@" > "$TEST_ROOT/podman-args"
@@ -164,7 +169,7 @@ if [[ $1 == build ]]; then
 fi
 if [[ $1 == run ]]; then [[ ${PROBE_FAIL:-0} != 1 ]]; exit $?; fi
 if [[ $1 == tag ]]; then printf '%s\\n' "$@" > "$TEST_ROOT/tag-args"; exit 0; fi
-if [[ $1 == stop || $1 == rm ]]; then printf '%s\\n' "$*" >> "$TEST_ROOT/container-cleanup"; exit 0; fi
+if [[ $1 == stop || $1 == rm ]]; then printf '%s\\n' "$*" >> "$TEST_ROOT/container-cleanup"; [[ ${CLEANUP_FAIL:-0} != 1 ]]; exit $?; fi
 exit 2
 ''')
         podman.chmod(0o755)
@@ -182,7 +187,7 @@ exec /bin/rm "$@"
         mktemp.chmod(0o755)
         timeout = fake_bin / 'timeout'
         timeout.write_text('''#!/bin/bash
-if [[ ${PROBE_TIMEOUT:-0} == 1 ]]; then
+if [[ ${PROBE_TIMEOUT:-0} == 1 && " $* " == *' podman run '* ]]; then
   while (($#)); do
     if [[ $1 == --cidfile ]]; then shift; printf '%064d\\n' 1 > "$1"; break; fi
     shift
@@ -198,7 +203,11 @@ ql_info() { :; }
 ql_warn() { printf '%s\\n' "$*" >&2; }
 ql_die() { printf '%s\\n' "$*" >&2; exit 1; }
 ''' + script + '\n' + probe_script + '''
-wtb_build_image ${TEST_FORCE:+"$TEST_FORCE"}
+if [[ ${TEST_ACTION:-build} == existing ]]; then
+  wtb_check_existing_antigravity
+else
+  wtb_build_image ${TEST_FORCE:+"$TEST_FORCE"}
+fi
 '''
         env = {**os.environ, 'LIB': str(repo / 'scripts/lib/quadlet-lib.sh'),
                'REPO': str(fake_repo), 'WTB_IMAGE': 'fixture', 'WTB_BASE_TAG': 'fixture-base',
@@ -240,6 +249,22 @@ wtb_build_image ${TEST_FORCE:+"$TEST_FORCE"}
         cleanup_calls = (self.root / 'container-cleanup').read_text().splitlines()
         self.assertEqual(cleanup_calls, ['stop --time=5 ' + '0' * 63 + '1', 'rm ' + '0' * 63 + '1'])
         self.assertEqual(list((fake_repo / '.build').iterdir()), [])
+        cleanup_failed = subprocess.run(['bash', '-c', shell], env={**env, 'PROBE_TIMEOUT': '1', 'CLEANUP_FAIL': '1'}, capture_output=True, text=True)
+        self.assertNotEqual(cleanup_failed.returncode, 0)
+        self.assertIn('could not stop disposable Antigravity probe ' + '0' * 63 + '1', cleanup_failed.stderr)
+        self.assertIn('could not remove disposable Antigravity probe ' + '0' * 63 + '1', cleanup_failed.stderr)
+        for attempt in range(2):
+            with self.subTest(existing_image_probe_failure=attempt):
+                failed_existing = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing', 'PROBE_FAIL': '1'}, capture_output=True, text=True)
+                self.assertNotEqual(failed_existing.returncode, 0)
+                self.assertFalse((self.root / 'tag-args').exists())
+        valid_existing = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing'}, capture_output=True, text=True)
+        self.assertEqual(valid_existing.returncode, 0, valid_existing.stderr)
+        self.assertFalse((self.root / 'tag-args').exists())
+        (self.root / 'inspected').unlink(missing_ok=True)
+        changed = subprocess.run(['bash', '-c', shell], env={**env, 'TEST_ACTION': 'existing', 'IMAGE_CHANGED': '1'}, capture_output=True, text=True)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn('image tag changed during validation', changed.stderr)
 
 
 if __name__ == '__main__':
