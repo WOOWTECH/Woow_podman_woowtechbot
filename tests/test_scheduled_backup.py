@@ -40,8 +40,12 @@ exit "${VERIFY_EXIT:-0}"
 ''')
         self.bin = self.root / 'bin'
         self.bin.mkdir()
-        self.command('systemctl', 'exit "${SERVICE_EXIT:-0}"')
+        self.command('systemctl', '''
+printf 'systemctl %s\\n' "$*" >> "$TEST_ROOT/control-calls"
+exit "${SERVICE_EXIT:-0}"
+''')
         self.command('podman', '''
+printf 'podman %s\\n' "$*" >> "$TEST_ROOT/control-calls"
 if [[ $1 == inspect ]]; then printf '%s\\n' "${IMAGE:-expected-image}"; exit 0; fi
 if [[ $1 == exec ]]; then NODE_OPTIONS="--require=$TEST_ROOT/fetch.cjs" node --input-type=module; exit $?; fi
 exit 2
@@ -71,11 +75,23 @@ global.fetch = async () => {
         p = self.root / 'calls'
         return p.read_text().splitlines() if p.exists() else []
 
+    def assert_no_service_mutations(self):
+        p = self.root / 'control-calls'
+        commands = p.read_text().splitlines() if p.exists() else []
+        for command in commands:
+            self.assertTrue(
+                command == 'systemctl --user is-active --quiet woowtechbot.service'
+                or command == "podman inspect --format {{.ImageName}} woowtechbot"
+                or command == 'podman exec -i woowtechbot node --input-type=module',
+                command,
+            )
+
     def test_idle_does_not_stop_service_without_a_maintenance_lease(self):
         result = self.run_job()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls(), [])
         self.assertIn('maintenance', result.stderr.lower())
+        self.assert_no_service_mutations()
 
     def test_busy_and_waiting_skip_without_backup(self):
         for bots in ('{"bots":[{"busy":true,"waitingForTeammates":false}]}',
@@ -83,6 +99,7 @@ global.fetch = async () => {
             with self.subTest(bots=bots):
                 self.assertEqual(self.run_job(BOTS_JSON=bots).returncode, 75)
                 self.assertEqual(self.calls(), [])
+                self.assert_no_service_mutations()
 
     def test_unknown_or_unreachable_fails_closed(self):
         for args in ({'BOTS_JSON': '{"bots":[{}]}'}, {'BOTS_JSON': '{}'},
@@ -90,11 +107,13 @@ global.fetch = async () => {
             with self.subTest(args=args):
                 self.assertEqual(self.run_job(**args).returncode, 1)
                 self.assertEqual(self.calls(), [])
+                self.assert_no_service_mutations()
 
     def test_stopped_or_different_image_skips(self):
         self.assertEqual(self.run_job(SERVICE_EXIT='3').returncode, 75)
         self.assertEqual(self.run_job(IMAGE='other-image').returncode, 75)
         self.assertEqual(self.calls(), [])
+        self.assert_no_service_mutations()
 
     def test_installer_cannot_enable_unsafe_timer(self):
         install = SOURCE.with_name('backup-schedule-install.sh')
@@ -105,11 +124,13 @@ global.fetch = async () => {
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('maintenance', result.stderr.lower())
         self.assertFalse(config.exists())
+        self.assert_no_service_mutations()
 
     def test_check_only_does_not_back_up(self):
         result = self.run_job('--check-only')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [])
+        self.assert_no_service_mutations()
 
 
 if __name__ == '__main__':
