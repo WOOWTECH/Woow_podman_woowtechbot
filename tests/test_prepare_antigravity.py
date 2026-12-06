@@ -140,6 +140,9 @@ class PrepareAntigravity(unittest.TestCase):
         start = install.index('wtb_build_image() {')
         end = install.index('\n# wtb_check_settings:', start)
         script = install[start:end]
+        probe_start = install.index('wtb_check_antigravity() {')
+        probe_end = install.index('\n# ---- 1. host preflight', probe_start)
+        probe_script = install[probe_start:probe_end]
         fake_repo = self.root / 'repo'
         (fake_repo / 'image').mkdir(parents=True)
         fake_bin = self.root / 'bin'
@@ -151,8 +154,18 @@ class PrepareAntigravity(unittest.TestCase):
         podman.write_text('''#!/bin/bash
 if [[ $1 == image && $2 == exists ]]; then exit 1; fi
 if [[ $1 == info ]]; then printf '%s\\n' "$TEST_ROOT"; exit 0; fi
-[[ $1 == build ]] || exit 2
-printf '%s\\n' "$@" > "$TEST_ROOT/podman-args"
+if [[ $1 == build ]]; then
+  printf '%s\\n' "$@" > "$TEST_ROOT/podman-args"
+  while (($#)); do
+    if [[ $1 == --iidfile ]]; then shift; printf 'sha256:%064d\\n' 0 > "$1"; break; fi
+    shift
+  done
+  exit 0
+fi
+if [[ $1 == run ]]; then [[ ${PROBE_FAIL:-0} != 1 ]]; exit $?; fi
+if [[ $1 == tag ]]; then printf '%s\\n' "$@" > "$TEST_ROOT/tag-args"; exit 0; fi
+if [[ $1 == stop || $1 == rm ]]; then printf '%s\\n' "$*" >> "$TEST_ROOT/container-cleanup"; exit 0; fi
+exit 2
 ''')
         podman.chmod(0o755)
         cleanup = fake_bin / 'rm'
@@ -167,13 +180,25 @@ exec /bin/rm "$@"
         mktemp = fake_bin / 'mktemp'
         mktemp.write_text('#!/bin/bash\n[[ ${MKTEMP_FAIL:-0} != 1 ]] || exit 1\nexec /usr/bin/mktemp "$@"\n')
         mktemp.chmod(0o755)
+        timeout = fake_bin / 'timeout'
+        timeout.write_text('''#!/bin/bash
+if [[ ${PROBE_TIMEOUT:-0} == 1 ]]; then
+  while (($#)); do
+    if [[ $1 == --cidfile ]]; then shift; printf '%064d\\n' 1 > "$1"; break; fi
+    shift
+  done
+  exit 124
+fi
+exec /usr/bin/timeout "$@"
+''')
+        timeout.chmod(0o755)
         shell = '''set -euo pipefail
 source "$LIB"
 ql_info() { :; }
 ql_warn() { printf '%s\\n' "$*" >&2; }
 ql_die() { printf '%s\\n' "$*" >&2; exit 1; }
-''' + script + '''
-wtb_build_image
+''' + script + '\n' + probe_script + '''
+wtb_build_image ${TEST_FORCE:+"$TEST_FORCE"}
 '''
         env = {**os.environ, 'LIB': str(repo / 'scripts/lib/quadlet-lib.sh'),
                'REPO': str(fake_repo), 'WTB_IMAGE': 'fixture', 'WTB_BASE_TAG': 'fixture-base',
@@ -185,6 +210,7 @@ wtb_build_image
         self.assertIn('--network=none', arguments)
         self.assertIn('--build-context', arguments)
         self.assertTrue(any(arg.startswith('antigravity=') for arg in arguments))
+        self.assertTrue((self.root / 'tag-args').exists())
         self.assertEqual(list((fake_repo / '.build').iterdir()), [])
         (self.root / 'podman-args').unlink()
         failure = subprocess.run(['bash', '-c', shell], env={**env, 'PREPARE_FAIL': '1'}, capture_output=True, text=True)
@@ -199,6 +225,21 @@ wtb_build_image
         tmp_failure = subprocess.run(['bash', '-c', shell], env={**env, 'MKTEMP_FAIL': '1'}, capture_output=True, text=True)
         self.assertNotEqual(tmp_failure.returncode, 0)
         self.assertFalse((self.root / 'podman-args').exists())
+        (self.root / 'tag-args').unlink()
+        for force in ('', '--force'):
+            for attempt in range(2):
+                with self.subTest(force=force, attempt=attempt):
+                    result = subprocess.run(['bash', '-c', shell], env={**env, 'PROBE_FAIL': '1', 'TEST_FORCE': force}, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('existing image tag was not changed', result.stderr)
+                    self.assertFalse((self.root / 'tag-args').exists())
+                    self.assertEqual(list((fake_repo / '.build').iterdir()), [])
+        timed_out = subprocess.run(['bash', '-c', shell], env={**env, 'PROBE_TIMEOUT': '1'}, capture_output=True, text=True)
+        self.assertNotEqual(timed_out.returncode, 0)
+        self.assertFalse((self.root / 'tag-args').exists())
+        cleanup_calls = (self.root / 'container-cleanup').read_text().splitlines()
+        self.assertEqual(cleanup_calls, ['stop --time=5 ' + '0' * 63 + '1', 'rm ' + '0' * 63 + '1'])
+        self.assertEqual(list((fake_repo / '.build').iterdir()), [])
 
 
 if __name__ == '__main__':

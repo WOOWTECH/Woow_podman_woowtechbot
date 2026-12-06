@@ -74,7 +74,7 @@ wtb_pull_base() {
 wtb_build_image() {
   if [[ ${1:-} != --force ]] && podman image exists "$WTB_IMAGE"; then return 1; fi
   if [[ $dry == 1 ]]; then ql_info "[dry-run] would build $WTB_IMAGE"; return 1; fi
-  local runtime_context graph
+  local runtime_context graph image_id
   local -a archive_args=()
   mkdir -p "$REPO/.build" || ql_die 'cannot create the Antigravity build directory'
   runtime_context=$(mktemp -d "$REPO/.build/antigravity.XXXXXX") || ql_die 'cannot create the Antigravity temporary build context'
@@ -87,7 +87,11 @@ wtb_build_image() {
   podman build --pull=never --network=none -f "$REPO/image/Containerfile" \
     --build-context "antigravity=$runtime_context" \
     --build-arg "BASE_IMAGE=$WTB_BASE_IMAGE" --build-arg "WTB_VERSION=$WTB_VERSION" \
-    -t "$WTB_IMAGE" "$REPO/image" >/dev/null || ql_die "building $WTB_IMAGE failed"
+    --iidfile "$runtime_context/image-id" "$REPO/image" >/dev/null || ql_die "building $WTB_IMAGE failed"
+  image_id=$(cat "$runtime_context/image-id") || ql_die 'cannot read the built image ID'
+  [[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || ql_die 'the built image ID is invalid'
+  wtb_check_antigravity "$image_id" "$runtime_context"
+  podman tag "$image_id" "$WTB_IMAGE" || ql_die 'cannot tag the verified image'
   if ! rm -rf -- "$runtime_context"; then
     ql_warn 'could not remove the Antigravity temporary build context; cleanup will be retried at exit'
   fi
@@ -112,10 +116,20 @@ wtb_check_settings() {
 
 # Verify the newly built image's actual runtime without network, credentials, or the data volume.
 wtb_check_antigravity() {
-  podman run --rm --network=none --read-only --user maus --memory=1g --cpus=1 --pids-limit=128 \
-    --tmpfs /tmp:rw,mode=1777,size=1g --entrypoint node "$WTB_IMAGE" \
-    /opt/woowtechbot-podman/antigravity-check.cjs \
-    || ql_die 'Antigravity runtime validation failed; nothing was installed'
+  local image_id=$1 runtime_context=$2 container_id=''
+  if ! timeout --signal=TERM --kill-after=10 120 podman run --rm --network=none --read-only --user maus \
+    --memory=1g --cpus=1 --pids-limit=128 --cidfile "$runtime_context/probe.cid" \
+    --tmpfs /tmp:rw,mode=1777,size=1g --entrypoint node "$image_id" \
+    /opt/woowtechbot-podman/antigravity-check.cjs; then
+    if [[ -f $runtime_context/probe.cid ]]; then
+      container_id=$(cat "$runtime_context/probe.cid") || container_id=''
+      if [[ $container_id =~ ^[0-9a-f]{64}$ ]]; then
+        podman stop --time=5 "$container_id" >/dev/null 2>&1 || true
+        podman rm "$container_id" >/dev/null 2>&1 || true
+      fi
+    fi
+    ql_die 'Antigravity runtime validation failed; the existing image tag was not changed'
+  fi
 }
 
 # ---- 1. host preflight ------------------------------------------------------------------------
@@ -177,7 +191,6 @@ elif wtb_build_image; then
 fi
 if podman image exists "$WTB_IMAGE" && [[ -f $ENV_FILE ]]; then
   wtb_check_settings
-  if ((image_rebuilt)) && [[ $dry != 1 ]]; then wtb_check_antigravity; fi
 elif [[ $dry == 1 ]]; then
   ql_info "[dry-run] the settings check needs the built image and the env file; skipped"
 else

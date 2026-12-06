@@ -167,7 +167,7 @@ podman exec --user maus -e HOME=/data woowtechbot openmausbot access remove 信�
 
 ## Google Gemini（Antigravity）
 
-首次建構 Podman 映像時，安裝程式會從 Google 下載與此版本應用程式相容的 Antigravity ACP 執行環境，核對固定大小與 SHA-256 後放入映像；建構本身仍不連網。下載約 337 MB，解壓後約 1.06 GB，建構暫存與映像都需要額外空間。下載或校驗失敗時，安裝會停止，不會套用不完整的映像。
+首次建構 Podman 映像時，安裝程式會從 Google 下載與此版本應用程式相容的 Antigravity ACP 執行環境，核對固定大小與 SHA-256 後放入映像；建構本身仍不連網。下載約 337 MB，解壓後約 1.06 GB，建構暫存與映像都需要額外空間。下載或校驗失敗時，安裝會停止，不會套用不完整的映像。新建映像先以無網路、無帳號資料的暫存容器確認 ACP 初始化，再更新映像標籤；檢查不通過時保留原有標籤。
 
 如果主機無法連到 Google，可以先從官方來源取得與本版相符的封存檔，再執行 `WTB_ANTIGRAVITY_ARCHIVE=/path/to/archive.zip scripts/install.sh`；安裝程式仍會核對完全相同的大小與 SHA-256。建構前會檢查暫存目錄及 Podman 映像儲存位置的可用空間；同一個檔案系統會合併估算。未來更新基底時，需同步核對應用程式內的版本固定值及預裝檔案，再重新驗收。
 
