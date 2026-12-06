@@ -34,6 +34,10 @@ jobs:
         run: python3 tests/test_backup_tar.py -v
       - name: Antigravity build context verification
         run: python3 tests/test_prepare_antigravity.py -v
+      - name: Prebuilt image checks (labels, base layers, Google files, Podman files)
+        run: python3 tests/test_verify_adopted_image.py -v
+      - name: Adopting a prebuilt image (install.sh --adopt-image with test doubles)
+        run: python3 tests/test_adopt_image.py -v
 
   repo:
     runs-on: ubuntu-24.04
