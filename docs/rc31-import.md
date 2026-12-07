@@ -14,6 +14,13 @@ installation release. An additional host needs the same trusted HA export,
 `podman load`, exact config verification and compiled-manifest verification.
 No credentials belong in the image transfer receipt or repository.
 
+A host can instead adopt a prebuilt wrapper image (`scripts/install.sh
+--adopt-image`, see the README). That image carries the base layers, so the base
+is not imported on that host; the installer requires them to be exactly the
+layers of the pinned base above, and it still checks the Google files, the
+Podman files and the offline ACP probe there. The base itself must still come
+from the owner-authorized export.
+
 The Podman wrapper preserves the compiled HA frontend, server and file skills.
 The rc.27 file-attachment server overlay and old file-delivery skill are no
 longer applied. Runtime uses the Podman entrypoint, not the HA Supervisor CMD.
