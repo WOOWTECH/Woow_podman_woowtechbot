@@ -1,0 +1,19 @@
+--- a/src/components/WebPanelPage.test.ts
++++ b/src/components/WebPanelPage.test.ts
+@@ -52,6 +52,16 @@
+     fixture.panels = [{ id: "panel-1", name: "Fleet board", url: "http://127.0.0.1:7841/" }];
+     act(() => root.render(createElement(WebPanelPage)));
+     expect(host.querySelector("iframe")?.getAttribute("src")).toBe("http://127.0.0.1:7841/");
++  });
++
++  it("restricts embedded URL capabilities and retains sandbox and referrer policy", () => {
++    fixture.panels = [{ id: "panel-1", name: "Fixture", url: "https://panel.example.test/" }];
++    act(() => root.render(createElement(WebPanelPage)));
++    const frame = host.querySelector("iframe");
++    expect(frame).not.toBeNull();
++    expect(frame?.getAttribute("allow")).toBe("camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; autoplay 'none'");
++    expect(frame?.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin allow-forms allow-popups");
++    expect(frame?.getAttribute("referrerpolicy")).toBe("no-referrer");
+   });
+ 
+   it("never frames a page on the app's own origin, and offers the browser instead", () => {
