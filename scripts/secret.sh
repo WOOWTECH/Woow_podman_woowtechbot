@@ -4,7 +4,8 @@
 # bots, which run as the image's maus user, cannot read them; the HA add-on keeps them away from
 # the bots in the same way.
 #
-#   scripts/secret.sh list           which secrets exist (never their values)
+#   scripts/secret.sh list           which secrets are set (never their values); a placeholder the
+#                                    Cockpit settings page leaves when it clears one counts as unset
 #   scripts/secret.sh set <name>     read the value from stdin (hidden when typed on a terminal)
 #   scripts/secret.sh clear <name>   remove it
 #
@@ -26,8 +27,10 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=common.sh
 . "$REPO/scripts/common.sh"
+# shellcheck source=render-args.sh
+. "$REPO/scripts/render-args.sh"
 
-usage() { sed -n '2,23p' "$0"; }
+usage() { sed -n '2,22p' "$0"; }
 command=${1:-}
 name=${2:-}
 case $command in
@@ -39,7 +42,7 @@ ql_require_rootless
 
 if [[ $command == list ]]; then
   for s in "${WTB_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
-    if podman secret exists "$s"; then printf 'set    %s\n' "${s#woowtechbot-}"; else printf 'unset  %s\n' "${s#woowtechbot-}"; fi
+    if wtb_secret_present "$s"; then printf 'set    %s\n' "${s#woowtechbot-}"; else printf 'unset  %s\n' "${s#woowtechbot-}"; fi
   done
   exit 0
 fi

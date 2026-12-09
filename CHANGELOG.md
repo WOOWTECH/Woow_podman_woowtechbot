@@ -3,6 +3,24 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## Unreleased: Cockpit settings page (VERSION unchanged)
+
+- The Cockpit 「應用軟體」 page can show and change this package's settings (app settings protocol v2, the
+  three-platform settings parity): `scripts/settings.py` runs the shared engine, vendored byte-identical at
+  `scripts/lib/woow_app_settings.py` (Woow_cockpit `app-settings/` 2.0.1), as the bot's owner against
+  `config/settings.json`. Names and wording follow the HA add-on and PaaS; see `docs/settings-page.md`.
+- Server name, timezone, concurrent turns and the output-token ceiling restart the bot. The settings the entry
+  point checks against each other or that render the unit (public and published URL, model gateway, sign-in mail
+  relay, Android push and the five credentials) re-run `scripts/install.sh --restart`, whose throwaway-container
+  check refuses an inconsistent combination before the running container is replaced.
+- `scripts/install.sh --restart`: restart the bot even when units and settings look unchanged (a credential
+  replaced in its podman secret changes neither). `install.sh` records the checkout in
+  `~/.config/woowtechbot/package-dir` (0600) for the Cockpit page; a plain `scripts/uninstall.sh` removes it.
+- A podman secret labelled `io.woowtech.placeholder=true` (what the settings page leaves when it clears a
+  credential: it never deletes one) counts as unset: no `Secret=` line, not mounted for the settings check,
+  `scripts/secret.sh list` shows it as unset.
+- Nothing in the image changes, so VERSION and the image tag stay as they are.
+
 ## 0.1.7-rc.27-2
 
 - Use woowtech brand blue #6183FC for the shared bubble helmet web and iPhone icons. Transparent backgrounds and the 25% bubble are preserved; PaaS and HA use the same bytes.
