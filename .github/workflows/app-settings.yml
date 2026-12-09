@@ -20,7 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"   # the base image runs Node 24; entry.cjs checks the settings the page writes
-      - name: Engine 2.0.1, manifest, get / apply / background run (fake systemctl, systemd-run, podman)
+      - name: Engine 2.0.2, manifest, get / apply / background run (fake systemctl, systemd-run, podman)
         run: python3 tests/test_app_settings.py -v
       - name: woowtechbot fields agree with entry.cjs; placeholder secrets count as unset; install.sh wiring
         run: python3 tests/test_settings_woowtechbot.py -v

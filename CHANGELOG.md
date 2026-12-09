@@ -9,6 +9,7 @@ the revision of this repo's packaging on it.
   three-platform settings parity): `scripts/settings.py` runs the shared engine, vendored byte-identical at
   `scripts/lib/woow_app_settings.py` (Woow_cockpit `app-settings/` 2.0.1), as the bot's owner against
   `config/settings.json`. Names and wording follow the HA add-on and PaaS; see `docs/settings-page.md`.
+- Settings engine 2.0.2 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): numbers beyond 2^53 are refused instead of failing the settings page; a podman failure shows a secret as unknown (`secret-unknown`) instead of not set, and clearing it is refused; apply checks the whole request and every env file it rewrites before the first secret is written, and a later failure says exactly what was stored (`partial`), which 重新套用 then applies; 重新套用 asks the run's confirmations again (`{"confirm": true}`). The tests' fake podman answers a missing secret with podman's own "no such secret" message.
 - Server name, timezone, concurrent turns and the output-token ceiling restart the bot. The settings the entry
   point checks against each other or that render the unit (public and published URL, model gateway, sign-in mail
   relay, Android push and the five credentials) re-run `scripts/install.sh --restart`, whose throwaway-container
