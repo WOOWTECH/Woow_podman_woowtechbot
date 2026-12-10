@@ -5,7 +5,7 @@ Cockpit「應用軟體」頁的「設定」分頁是通用表單：每個 Podman
 ## 怎麼運作
 
 - `scripts/install.sh` 每次執行都把這個 checkout 的路徑寫進 `~/.config/woowtechbot/package-dir`（權限 0600）；`scripts/uninstall.sh`（不加 `--purge`）會移除它。
-- Cockpit 以 bot 擁有者的身分（不是 root）執行 `scripts/settings.py get | apply | doc guide|changelog`。`scripts/settings.py` 只是薄殼，真正的程式是 `scripts/lib/woow_app_settings.py`，與 Woow_cockpit `app-settings/` 的引擎 2.0.3 逐位元相同（測試釘住 SHA-256），不要在這裡修改。
+- Cockpit 以 bot 擁有者的身分（不是 root）執行 `scripts/settings.py get | apply | doc guide|changelog`。`scripts/settings.py` 只是薄殼，真正的程式是 `scripts/lib/woow_app_settings.py`，與 Woow_cockpit `app-settings/` 的引擎 2.0.4 逐位元相同（測試釘住 SHA-256），不要在這裡修改。
 - 欄位清單在 `config/settings.json`。一般設定寫進 `~/.config/woowtechbot/woowtechbot.env`（保留註解與順序，0600）；帳密存成 podman secret，只經標準輸入傳入，頁面永遠不顯示內容。
 - 套用在背景的暫時服務 `woowtechbot-settings-apply.service` 執行，狀態與紀錄在 `~/.local/state/woowtechbot/`（只記設定名稱，不記值）。
 
