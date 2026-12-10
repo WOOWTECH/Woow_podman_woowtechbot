@@ -5,6 +5,8 @@ the revision of this repo's packaging on it.
 
 ## Unreleased: Cockpit settings page (VERSION unchanged)
 
+- Settings engine 2.0.3 candidate (Woow_cockpit commit `07c1731e0087e78274d846d540e377fc8159e379`): bound replay checks the observed run ID under the settings lock; new run IDs include random entropy. Legacy unbound replay remains available to old clients.
+
 - The Cockpit 「應用軟體」 page can show and change this package's settings (app settings protocol v2, the
   three-platform settings parity): `scripts/settings.py` runs the shared engine, vendored byte-identical at
   `scripts/lib/woow_app_settings.py` (Woow_cockpit `app-settings/` 2.0.1), as the bot's owner against
