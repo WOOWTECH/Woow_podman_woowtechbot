@@ -22,9 +22,10 @@ check "the pids limit is rendered" has_line example $unit 'PidsLimit=4096'
 check "a 512 MiB /dev/shm for Chromium" has_line example $unit 'PodmanArgs=--shm-size=512m'
 existing=0
 for s in signin-relay-token signin-access-client-secret apporo-odoo-mcp-url woow-prod-odoo-mcp-url android-push-credential; do
-  if podman secret exists "woowtechbot-$s" 2>/dev/null; then existing=$((existing + 1)); fi
+  # the rule render_args uses: a placeholder left by the Cockpit settings page is not a credential
+  if wtb_secret_present "woowtechbot-$s"; then existing=$((existing + 1)); fi
 done
-check "example mounts only the secrets this host has ($existing; none in CI)" test \
+check "example mounts only the secrets this host has set ($existing; none in CI)" test \
   "$(grep -c '^Secret=' "$WORK/example/out/$unit" || true)" = "$existing"
 check "the image tag equals VERSION" has_line example $unit "Image=localhost/woowtechbot-podman:$(cat "$REPO/VERSION")"
 check "a settings error (78) does not restart in a loop" has_line example $unit 'RestartPreventExitStatus=78'

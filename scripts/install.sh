@@ -17,6 +17,8 @@
 #                      SHA-256) and the Podman files; then the offline ACP check. Excludes --rebuild.
 #   --accept-defaults  on the first run, continue with the example settings instead of stopping
 #   --no-start         install the files and daemon-reload only
+#   --restart          restart woowtechbot even when its units and settings look unchanged: a podman
+#                      secret replaced with a new value changes neither (the Cockpit settings page passes it)
 #   --dry-run          render and validate, report what would change, touch nothing
 #
 # Order: preflight -> settings -> guards -> render -> dry-run -> base image -> build (with
@@ -29,8 +31,10 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=common.sh
 . "$REPO/scripts/common.sh"
+# shellcheck source=render-args.sh
+. "$REPO/scripts/render-args.sh"
 
-sets=() gh_auth=0 rebuild=0 accept=0 no_start=0 adopt=0 adopt_ref=''
+sets=() gh_auth=0 rebuild=0 accept=0 no_start=0 force_restart=0 adopt=0 adopt_ref=''
 while (($#)); do
   case $1 in
     --set) (($# >= 2)) || ql_die "--set needs KEY=VALUE"; sets+=("$2"); shift ;;
@@ -41,8 +45,9 @@ while (($#)); do
     --adopt-image=*) adopt=1; adopt_ref=${1#--adopt-image=} ;;
     --accept-defaults) accept=1 ;;
     --no-start) no_start=1 ;;
+    --restart) force_restart=1 ;;
     --dry-run) export QL_DRY_RUN=1 ;;
-    -h | --help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,26p' "$0"; exit 0 ;;
     *) ql_die "unknown option $1 (see --help)" ;;
   esac
   shift
@@ -114,8 +119,9 @@ wtb_build_image() {
 wtb_check_settings() {
   local s image=${1:-$WTB_IMAGE}
   local -a args=(--rm --network=none --env-file "$ENV_FILE" --tmpfs "/run/woowtechbot:rw,mode=0700,size=1m")
+  # the same credentials render_args mounts: a placeholder left by the settings page is not one
   for s in "${WTB_SECRETS[@]}"; do
-    if podman secret exists "$s"; then args+=(--secret "$s,type=mount,uid=0,gid=0,mode=0400"); fi
+    if wtb_secret_present "$s"; then args+=(--secret "$s,type=mount,uid=0,gid=0,mode=0400"); fi
   done
   # A dry run does not write the --set values to the env file; the check must see them all the same.
   if ((dry)); then
@@ -342,6 +348,7 @@ if ((${#sets[@]})) && [[ -f $ENV_FILE && -O $ENV_FILE ]]; then
   sets_applied=1
 fi
 ql_env_ensure "$ENV_EXAMPLE" "$ENV_FILE"
+app_record_package_dir
 if [[ $QL_ENV_CREATED == 1 && $accept == 0 && ${#sets[@]} == 0 ]]; then
   ql_info "review $ENV_FILE (at least WTB_PUBLIC_URL), then run $0 again (or pass --accept-defaults)"
   exit 0
@@ -363,13 +370,11 @@ mkdir -p "$WORK/src" "$WORK/out"
 cp -p "$REPO"/quadlet/*.container "$REPO"/quadlet/*.volume "$REPO"/quadlet/*.network "$WORK/src/"
 tunnels=()
 for t in "${WTB_TUNNELS[@]}"; do
-  podman secret exists "$t-token" || continue
+  wtb_secret_present "$t-token" || continue
   cp -p "$REPO/quadlet/optional/$t.container" "$WORK/src/"
   tunnels+=("$t")
 done
 RENDER_ARGS=()
-# shellcheck source=render-args.sh
-. "$REPO/scripts/render-args.sh"
 render_args "$RENDER_ENV"
 ql_render "$WORK/src" "$RENDER_ENV" "$REPO/quadlet/render-vars" "$WORK/out" "${RENDER_ARGS[@]}"
 ql_dryrun "$WORK/out" --verify --ref-dir "$HOME/.config/containers/systemd" \
@@ -411,8 +416,9 @@ changed=$(ql_install_files "$WORK/out" "$APP" --prune)
 restart=0
 app_env_changed && restart=1
 ((image_rebuilt == 0)) || restart=1
+((force_restart == 0)) || restart=1
 if [[ $dry == 1 ]]; then
-  ((restart)) && ql_info "[dry-run] would restart woowtechbot.service (settings or image changed)"
+  ((restart)) && ql_info "[dry-run] would restart woowtechbot.service (settings or image changed, or --restart)"
   ql_info "dry-run complete; nothing was changed"
   exit 0
 fi

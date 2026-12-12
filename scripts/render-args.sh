@@ -7,10 +7,23 @@
 # starts the version tag (CI and dry runs). With the 64-hex ID of the image that install.sh has verified
 # it starts exactly that image (Image=sha256:<id>), so a tag that is moved later cannot change it.
 #
-# Secret= lines are rendered for the optional credentials that exist as podman secrets on this
+# Secret= lines are rendered for the optional credentials that are set as podman secrets on this
 # host (mounted root-only: the bots run as the image's maus user and must not read them). The
 # test-only knob WTB_RENDER_ASSUME_SECRETS=all renders every line without asking podman, so CI can
 # check the syntax; on a host, a secret that does not exist would stop the container from starting.
+
+# wtb_secret_present <name>: the podman secret exists and holds a value someone set. The Cockpit
+# settings page (config/settings.json, scripts/lib/woow_app_settings.py) never deletes a credential:
+# clearing one replaces it with a random placeholder labelled io.woowtech.placeholder=true. That
+# counts as not set here, so neither a Secret= line, install.sh's settings check nor
+# scripts/secret.sh list takes it for a credential. Reads the label only, never the value.
+wtb_secret_present() {
+  local placeholder
+  placeholder=$(podman secret inspect --format '{{index .Spec.Labels "io.woowtech.placeholder"}}' "$1" 2>/dev/null) \
+    || return 1
+  [[ $placeholder != true ]]
+}
+
 render_args() {
   local bind port pport prefix version image published secret lines='' image_id=${2:-}
   bind=$(ql_env_get WOOW_WTB_BIND)
@@ -38,7 +51,7 @@ render_args() {
   for secret in woowtechbot-signin-relay-token woowtechbot-signin-access-client-secret \
     woowtechbot-apporo-odoo-mcp-url woowtechbot-woow-prod-odoo-mcp-url \
     woowtechbot-android-push-credential; do
-    if [[ $(ql_env_get WTB_RENDER_ASSUME_SECRETS "") == all ]] || podman secret exists "$secret" 2>/dev/null; then
+    if [[ $(ql_env_get WTB_RENDER_ASSUME_SECRETS "") == all ]] || wtb_secret_present "$secret"; then
       lines+="Secret=$secret,type=mount,uid=0,gid=0,mode=0400"$'\n'
     fi
   done

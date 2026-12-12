@@ -1,0 +1,230 @@
+{
+  "schema": 2,
+  "app": "woowtechbot",
+  "title": "woowtechbot",
+  "env_file": ".config/woowtechbot/woowtechbot.env",
+  "version": [
+    {"file": "VERSION"},
+    {"git": "describe"}
+  ],
+  "docs": {
+    "guide": "README.md",
+    "changelog": "CHANGELOG.md",
+    "homepage": "https://github.com/WOOWTECH/Woow_podman_woowtechbot"
+  },
+  "units": ["woowtechbot.service"],
+  "install": {"argv": ["scripts/install.sh", "--restart"]},
+  "apply_timeout": 3600,
+  "fields": [
+    {
+      "key": "server_name",
+      "label": "伺服器名稱",
+      "description": "選填。手機 App 與登入頁顯示的這台伺服器名稱（最多 64 字，不能用 emoji）；同時使用 PaaS、HA 或多台 Podman 時，可用它分辨是哪一台。留空時用 woowtechbot。儲存後服務會重新啟動（約一分鐘），進行中的任務會中斷。",
+      "type": "text",
+      "maxlength": 64,
+      "pattern": "[^\\U00010000-\\U0010FFFF]*",
+      "allow_chars": " ",
+      "placeholder": "woowtechbot",
+      "default": "",
+      "apply": "runtime",
+      "env": "WTB_SERVER_NAME",
+      "restart": ["woowtechbot.service"]
+    },
+    {
+      "key": "timezone",
+      "label": "時區",
+      "description": "伺服器與機器人執行的指令使用的時區（環境變數 TZ），影響排程與時間顯示。儲存後服務會重新啟動（約一分鐘），進行中的任務會中斷。",
+      "type": "select",
+      "options": [
+        {"value": "Asia/Taipei", "label": "Asia/Taipei（台北）"},
+        {"value": "Asia/Tokyo", "label": "Asia/Tokyo（東京）"},
+        {"value": "Asia/Shanghai", "label": "Asia/Shanghai（上海）"},
+        {"value": "Asia/Hong_Kong", "label": "Asia/Hong_Kong（香港）"},
+        {"value": "America/New_York", "label": "America/New_York（紐約）"},
+        {"value": "America/Los_Angeles", "label": "America/Los_Angeles（洛杉磯）"},
+        {"value": "Europe/London", "label": "Europe/London（倫敦）"},
+        {"value": "UTC", "label": "UTC（世界協調時間）"}
+      ],
+      "default": "Asia/Taipei",
+      "required": true,
+      "apply": "runtime",
+      "env": "TZ",
+      "restart": ["woowtechbot.service"]
+    },
+    {
+      "key": "turns_max_running",
+      "label": "同時任務數",
+      "description": "同時執行的對話回合上限：1–64，或 auto（由 OpenMausBot 依容器記憶體自動決定）；超過的會排隊。預設 3，適合 4 GiB 的記憶體上限（安裝參數 WOOW_WTB_MEMORY=4g）；PaaS 預設 5。每個任務都會用掉記憶體，調高後若超過記憶體上限，服務可能被系統強制重啟。儲存後服務會重新啟動（約一分鐘），進行中的任務會中斷。",
+      "type": "text",
+      "maxlength": 4,
+      "pattern": "auto|[1-9]|[1-5][0-9]|6[0-4]",
+      "placeholder": "3 或 auto",
+      "default": "3",
+      "required": true,
+      "apply": "runtime",
+      "env": "WTB_TURNS_MAX_RUNNING",
+      "restart": ["woowtechbot.service"]
+    },
+    {
+      "key": "llm_gw_max_tokens",
+      "label": "OpenAI 相容模型輸出上限",
+      "description": "經 OpenAI 相容 API 呼叫模型、請求本身沒有指定輸出上限時使用的 token 上限（1–1000000）；直接模型連線與選用的輸出上限閘道都會使用。預設 32000，避免長回覆或大型工具呼叫在 4096 tokens 被截斷；超過模型允許的上限時，模型供應商可能拒絕請求。儲存後服務會重新啟動（約一分鐘），進行中的任務會中斷。",
+      "type": "number",
+      "integer": true,
+      "min": 1,
+      "max": 1000000,
+      "step": 1000,
+      "default": 32000,
+      "apply": "runtime",
+      "env": "WTB_LLM_GW_MAX_TOKENS",
+      "restart": ["woowtechbot.service"]
+    },
+    {
+      "key": "llm_gw_enabled",
+      "label": "啟用模型輸出上限閘道",
+      "description": "選用。只有模型服務需要請求正規化時才開：啟用容器內的 OpenAI 相容閘道 http://127.0.0.1:8092/v1，轉送到下方「模型服務網址」並補上輸出上限；再到應用的模型設定改用這個閘道網址。開啟時必須同時填「模型服務網址」。儲存後會重新執行安裝程式：先用暫時容器檢查全部設定，通過才重新啟動服務（約一至數分鐘）；檢查不通過時服務不會重新啟動，請依套用紀錄修正。",
+      "type": "boolean",
+      "default": false,
+      "apply": "install",
+      "env": "WTB_LLM_GW_ENABLED"
+    },
+    {
+      "key": "llm_gw_upstream",
+      "label": "模型服務網址",
+      "description": "閘道轉送的 OpenAI 相容模型服務網址，例如 https://models.example.com/v1；啟用閘道時必填。金鑰請在應用中設定，不要寫在網址裡（網址不能含帳密、查詢參數或 #）。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "text",
+      "maxlength": 2048,
+      "pattern": "https?://([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]+\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[A-Za-z0-9._~!&()*+,;=:@/-]*)?",
+      "placeholder": "https://models.example.com/v1",
+      "default": "",
+      "apply": "install",
+      "env": "WTB_LLM_GW_UPSTREAM"
+    },
+    {
+      "key": "signin_relay_url",
+      "label": "公司登入信代寄網址",
+      "description": "選填。固定使用 HTTPS 且路徑必須是 /api/woowtechbot/signin-mail；須與「公司登入信專用權杖」一起設定，兩者都不設時成員只能用配對登入。要停用登入信時，清空這個網址並清除專用權杖。儲存後會重新執行安裝程式：先用暫時容器檢查全部設定，通過才重新啟動服務；檢查不通過時服務不會重新啟動，請依套用紀錄修正。",
+      "type": "text",
+      "maxlength": 2048,
+      "pattern": "https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/api/woowtechbot/signin-mail",
+      "placeholder": "https://example.com/api/woowtechbot/signin-mail",
+      "default": "",
+      "apply": "install",
+      "env": "WTB_SIGNIN_RELAY_URL"
+    },
+    {
+      "key": "signin_relay_token",
+      "label": "公司登入信專用權杖",
+      "description": "Odoo 代寄 API 的專用 Bearer（wtbha1.<id>.<key>）；不是 SMTP 密碼或 Cloudflare Access 憑證。須與代寄網址一起設定。存成 podman secret（woowtechbot-signin-relay-token），容器內只有 root 讀得到，不會顯示；留空表示不變更。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "password",
+      "maxlength": 256,
+      "pattern": "(wtb1|wtbha1)\\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[A-Za-z0-9_-]{43}",
+      "clearable": true,
+      "storage": {"kind": "podman_secret", "name": "woowtechbot-signin-relay-token"},
+      "apply": "install"
+    },
+    {
+      "key": "signin_access_client_id",
+      "label": "Cloudflare Access Client ID",
+      "description": "只有代寄網址受 Cloudflare Access Service Auth 保護時才填；須與 Client Secret 成對設定（兩個都填或都不填）。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "text",
+      "maxlength": 256,
+      "pattern": "[A-Za-z0-9._-]+",
+      "default": "",
+      "apply": "install",
+      "env": "WTB_SIGNIN_ACCESS_CLIENT_ID"
+    },
+    {
+      "key": "signin_access_client_secret",
+      "label": "Cloudflare Access Client Secret",
+      "description": "只供伺服器通過限定代寄路徑的 Service Auth；不會取代上方的專用權杖。須與 Client ID 成對設定。存成 podman secret（woowtechbot-signin-access-client-secret），容器內只有 root 讀得到，不會顯示；留空表示不變更。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "password",
+      "maxlength": 2048,
+      "pattern": "[!-~]{1,2048}",
+      "clearable": true,
+      "storage": {"kind": "podman_secret", "name": "woowtechbot-signin-access-client-secret"},
+      "apply": "install"
+    },
+    {
+      "key": "android_push_enabled",
+      "label": "啟用 Android 直裝版遠端推播",
+      "description": "預設關閉。需先部署相符的 Firebase 中繼，開啟時「Android 推播中繼網址」與「Android 推播安裝權杖」都必須設定；一般持續連線通知不受影響。儲存後會重新執行安裝程式：先用暫時容器檢查全部設定，通過才重新啟動服務；檢查不通過時服務不會重新啟動，請依套用紀錄修正。",
+      "type": "boolean",
+      "default": false,
+      "apply": "install",
+      "env": "WTB_ANDROID_PUSH_ENABLED"
+    },
+    {
+      "key": "android_push_relay_url",
+      "label": "Android 推播中繼網址",
+      "description": "僅接受專用 HTTPS /v1/android-push 網址；不得包含帳密或查詢參數。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "text",
+      "maxlength": 2048,
+      "pattern": "https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/v1/android-push",
+      "placeholder": "https://push.example.com/v1/android-push",
+      "default": "",
+      "apply": "install",
+      "env": "WTB_ANDROID_PUSH_RELAY_URL"
+    },
+    {
+      "key": "android_push_credential",
+      "label": "Android 推播安裝權杖",
+      "description": "由中繼為這台主機獨立核發（43–128 個英數、- 或 _ 字元），與其他服務不得共用；只供伺服器對中繼驗證。存成 podman secret（woowtechbot-android-push-credential），容器內只有 root 讀得到，不會顯示；留空表示不變更。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "password",
+      "maxlength": 128,
+      "pattern": "[A-Za-z0-9_-]{43,128}",
+      "clearable": true,
+      "storage": {"kind": "podman_secret", "name": "woowtechbot-android-push-credential"},
+      "apply": "install"
+    },
+    {
+      "key": "apporo_odoo_mcp_url",
+      "label": "Apporo Odoo MCP 私密網址",
+      "description": "選填。只接受 Apporo 專用 HTTPS /private_…/mcp 網址；服務會自動建立本機唯讀閘道，bot 不會取得原始私密網址。存成 podman secret（woowtechbot-apporo-odoo-mcp-url），不會顯示；留空表示不變更。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "password",
+      "maxlength": 2048,
+      "pattern": "https://[A-Za-z0-9.-]+/private_[A-Za-z0-9_-]+/mcp",
+      "clearable": true,
+      "storage": {"kind": "podman_secret", "name": "woowtechbot-apporo-odoo-mcp-url"},
+      "apply": "install"
+    },
+    {
+      "key": "woow_prod_odoo_mcp_url",
+      "label": "WOOWTECH Odoo 正式站 MCP 私密網址",
+      "description": "選填。只接受 WOOWTECH 正式站專用 HTTPS /private_…/mcp 網址；服務會自動建立本機唯讀閘道，寫入與任意方法會在送出前被拒絕。存成 podman secret（woowtechbot-woow-prod-odoo-mcp-url），不會顯示；留空表示不變更。儲存後會重新執行安裝程式並在檢查通過後重新啟動服務。",
+      "type": "password",
+      "maxlength": 2048,
+      "pattern": "https://[A-Za-z0-9.-]+/private_[A-Za-z0-9_-]+/mcp",
+      "clearable": true,
+      "storage": {"kind": "podman_secret", "name": "woowtechbot-woow-prod-odoo-mcp-url"},
+      "apply": "install"
+    },
+    {
+      "key": "public_url",
+      "label": "手機可連線的服務網址",
+      "description": "手機 App 與其他瀏覽器連到這台 woowtechbot 的網址，只填來源、不含路徑，例如 https://bot.example.com；設為 HTTPS 才會啟用「發布網站」。http:// 只適合可信的區網或 VPN。留空＝只有這台主機能用（瀏覽器配對可以，手機配對不行）。儲存後會重新執行安裝程式：先用暫時容器檢查全部設定，通過才重新啟動服務；檢查不通過時服務不會重新啟動，請依套用紀錄修正。",
+      "type": "text",
+      "group": "advanced",
+      "maxlength": 2048,
+      "pattern": "https?://([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\\[[0-9A-Fa-f:.]+\\])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?",
+      "placeholder": "https://bot.example.com",
+      "default": "",
+      "confirm_change": "手機 App 配對時記住的是當時的服務網址：改了之後，舊網址若不再轉送到這台主機，已配對的手機要重新配對。有設定「發布網站的獨立網址」時，服務網址必須是 HTTPS，且主機名稱不能相同或互為上下層網域。",
+      "apply": "install",
+      "env": "WTB_PUBLIC_URL"
+    },
+    {
+      "key": "published_url",
+      "label": "發布網站的獨立網址",
+      "description": "選填 HTTPS 網址，須與 woowtechbot 及其他服務使用不同主機名稱（不能是服務網址的上層或下層網域），且服務網址必須是 HTTPS。將此網址轉送至這台主機的發布網站埠（安裝參數 WOOW_WTB_PUBLISHED_PORT，預設 18781）後，可使用完整網頁模組、資料檔與瀏覽器草稿儲存；不提供登入或管理 API。留空時發布的網站放在服務網址的 /published/ 底下。儲存後會重新執行安裝程式（會開或關 18781 埠）並在檢查通過後重新啟動服務。",
+      "type": "text",
+      "group": "advanced",
+      "maxlength": 2048,
+      "pattern": "https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?",
+      "placeholder": "https://bot-apps.example.net",
+      "default": "",
+      "apply": "install",
+      "env": "WTB_PUBLISHED_URL"
+    }
+  ]
+}

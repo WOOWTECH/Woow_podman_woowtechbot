@@ -1,0 +1,26 @@
+# .github/workflows/app-settings.yml: the Cockpit settings page contract of this package (app settings protocol v2).
+# A workflow of its own: quadlet-ci.yml is vendored and must not be edited, and repo-checks.yml belongs to the
+# release work. Nothing here builds an image, starts a container or needs podman: systemctl, systemd-run and
+# podman are test doubles.
+name: app-settings
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  settings:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"   # the base image runs Node 24; entry.cjs checks the settings the page writes
+      - name: Engine 2.0.2, manifest, get / apply / background run (fake systemctl, systemd-run, podman)
+        run: python3 tests/test_app_settings.py -v
+      - name: woowtechbot fields agree with entry.cjs; placeholder secrets count as unset; install.sh wiring
+        run: python3 tests/test_settings_woowtechbot.py -v

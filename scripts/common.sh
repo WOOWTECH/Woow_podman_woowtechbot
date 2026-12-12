@@ -114,6 +114,22 @@ app_env_record() {
   mkdir -p "$(app_state_dir)" && printf '%s\n' "$(_app_env_sha)" >"$(_app_env_sha_file)"
 }
 
+# app_record_package_dir: the Cockpit settings page (Tools > Applications > woowtechbot > Settings)
+# finds this checkout through ~/.config/woowtechbot/package-dir and runs its scripts/settings.py as
+# this user (config/settings.json lists the settings). One line, the absolute path, mode 0600.
+app_record_package_dir() {
+  local file=${ENV_FILE%/*}/package-dir
+  if [[ ${QL_DRY_RUN:-0} == 1 ]]; then
+    ql_info "[dry-run] would record this checkout in $file"
+    return 0
+  fi
+  [[ -d ${file%/*} ]] || return 0
+  if ! { (umask 077 && printf '%s\n' "$REPO" >"$file.tmp") && mv -f -- "$file.tmp" "$file"; }; then
+    rm -f -- "$file.tmp"
+    ql_warn "cannot write $file; the Cockpit settings page will not find this checkout"
+  fi
+}
+
 # app_secret_read <name>: print a podman secret's value on stdout. Capture it; never echo it.
 app_secret_read() { podman secret inspect --showsecret --format '{{.SecretData}}' "$1" 2>/dev/null; }
 
