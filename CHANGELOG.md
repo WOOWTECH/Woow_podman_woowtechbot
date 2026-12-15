@@ -12,7 +12,10 @@ the revision of this repo's packaging on it.
   is a skip, exit 75; an image without the hold (404), an unreadable answer or any refusal exits 1 and nothing is
   stopped. No image has the hold yet, so today this job refuses; see `docs/scheduled-backup-hold.md`.
 - `scripts/backup.sh` refuses to stop the service after the time in `WTB_HOLD_STOP_DEADLINE` (only the scheduled
-  job sets it), so a slow free-space check cannot let the hold run out before the stop. Manual backups are unchanged.
+  job sets it, in seconds since boot), so a slow free-space check cannot let the hold run out before the stop. Manual
+  backups are unchanged.
+- `backup-schedule/woowtechbot-backup.service` starts the bot again when the job was killed outright (out of memory,
+  or a stop that took too long) after it had stopped the service.
 - The scheduled job's idle check required a top-level `busy` on every bot, but the application sends it only for a
   bot that has already run a turn, so a fresh or newly created bot made the check exit 1 on every run. It now reads
   `bots[].tasks[].busy` (always there) and `bots[].waitingForTeammates`, still honours a top-level `busy` when one
