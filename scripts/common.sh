@@ -16,10 +16,11 @@ CONTAINERS=("woowtechbot:woowtechbot.service" "woowtechbot-tunnel:woowtechbot-tu
 # env keys allowed to carry user-supplied credentials (ERE on the whole key; empty = none):
 # every credential of this app is a podman secret (scripts/secret.sh).
 ENV_CREDENTIAL_ALLOW=''
-# The HA add-on image this edition runs, pinned by its linux/amd64 manifest digest. It is the
-# image of WOOWTECH/Woow_ha_woowtechbot_add_on 0.1.7-rc.27; update both lines together.
-WTB_BASE_TAG=ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.27
-WTB_BASE_IMAGE=ghcr.io/woowtech/amd64-woowtechbot@sha256:6d31d890f2a253687f3b32537174c2c6e87e408d11cdefad9da6368d94bffb1f
+# Owner-host delivery of the frozen HA rc.31 image. This is its immutable config
+# ID after docker-save/podman-load, not a claim that rc.31 is published on GHCR.
+# A missing imported image fails closed in install.sh. See docs/rc31-import.md.
+WTB_BASE_TAG=verified-ha-import:0.1.7-rc.31
+WTB_BASE_IMAGE=sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c
 # the local image: one tag per repo VERSION, so an upgrade keeps the previous image for rollback
 WTB_VERSION=$(cat "$REPO/VERSION")
 WTB_IMAGE=localhost/woowtechbot-podman:$WTB_VERSION
@@ -111,6 +112,22 @@ app_env_changed() {
 app_env_record() {
   [[ ${QL_DRY_RUN:-0} == 1 || ! -f $ENV_FILE ]] && return 0
   mkdir -p "$(app_state_dir)" && printf '%s\n' "$(_app_env_sha)" >"$(_app_env_sha_file)"
+}
+
+# app_record_package_dir: the Cockpit settings page (Tools > Applications > woowtechbot > Settings)
+# finds this checkout through ~/.config/woowtechbot/package-dir and runs its scripts/settings.py as
+# this user (config/settings.json lists the settings). One line, the absolute path, mode 0600.
+app_record_package_dir() {
+  local file=${ENV_FILE%/*}/package-dir
+  if [[ ${QL_DRY_RUN:-0} == 1 ]]; then
+    ql_info "[dry-run] would record this checkout in $file"
+    return 0
+  fi
+  [[ -d ${file%/*} ]] || return 0
+  if ! { (umask 077 && printf '%s\n' "$REPO" >"$file.tmp") && mv -f -- "$file.tmp" "$file"; }; then
+    rm -f -- "$file.tmp"
+    ql_warn "cannot write $file; the Cockpit settings page will not find this checkout"
+  fi
 }
 
 # app_secret_read <name>: print a podman secret's value on stdout. Capture it; never echo it.

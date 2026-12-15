@@ -11,6 +11,8 @@ One JSON object goes to stdout. A one-time code is only ever there: never in arg
   pair browser|phone      a new code for this administrator; it replaces their unused one
   cancel browser|phone    cancel this administrator's unused code
   signout SESSION         sign one device out
+  mail-read               read sign-in mail settings without credential values
+  mail-save               validate settings and save the credential from stdin; do not restart
 """
 from contextlib import contextmanager
 from datetime import datetime
@@ -35,6 +37,7 @@ UNIT = 'woowtechbot.service'
 PAIR = ('node', '/opt/woowtechbot-podman/pair.cjs')
 PODMAN = '/usr/bin/podman'
 SYSTEMCTL = '/usr/bin/systemctl'
+MAIL_SETTINGS = '/usr/local/libexec/woowtechbot-mail/mail-settings.sh'
 KINDS = ('browser', 'phone')
 TRUSTED_UID = 0
 RUNTIME = '/run/user/{uid}'
@@ -111,7 +114,7 @@ def stop(child):
             continue
 
 
-def run(owner, argv, timeout=None):
+def run(owner, argv, timeout=None, input_data=None):
     """One fixed command as the owner, with a deadline and an output limit: (exit code, out, err)."""
     timeout = timeout or TIMEOUT
     runtime = RUNTIME.format(uid=owner.pw_uid)
@@ -123,13 +126,16 @@ def run(owner, argv, timeout=None):
     as_owner = {} if os.geteuid() == owner.pw_uid else {
         'user': owner.pw_uid, 'group': owner.pw_gid, 'extra_groups': os.getgrouplist(owner.pw_name, owner.pw_gid)}
     try:
-        child = subprocess.Popen(argv, cwd=owner.pw_dir, env=env, stdin=subprocess.DEVNULL, umask=0o077,
+        child = subprocess.Popen(argv, cwd=owner.pw_dir, env=env, stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL, umask=0o077,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **as_owner)
     except OSError as error:
         raise BotError(f'無法執行 {argv[0]}：{error.strerror}') from None
     deadline = time.monotonic() + timeout
     out, err = bytearray(), bytearray()
     try:
+        if input_data is not None:
+            child.stdin.write(input_data)
+            child.stdin.close()
         with child.stdout, child.stderr, selectors.DefaultSelector() as ready:
             ready.register(child.stdout, selectors.EVENT_READ, out)
             ready.register(child.stderr, selectors.EVENT_READ, err)
@@ -277,6 +283,17 @@ def pair(owner, by, kind):
                         ('id', 'kind', 'code', 'expiresAt', 'server', 'url', 'inviteUrl', 'qrSvg', 'now')}}
 
 
+def mail(owner, action, payload=None):
+    code, out, _ = run(owner, [MAIL_SETTINGS, action], input_data=payload)
+    try:
+        result = parse(out)
+    except BotError:
+        raise BotError('無法讀取或儲存登入信設定，請檢查頁面安裝與服務帳號。') from None
+    if code or 'error' in result:
+        raise BotError(result.get('error', '無法讀取或儲存登入信設定。'))
+    return result
+
+
 def main(argv):
     if not is_root():
         raise BotError('請先在 Cockpit 頂端開啟「管理員存取權限」。')
@@ -286,6 +303,14 @@ def main(argv):
         return state(owner, by)
     if command == 'poll' and not args:
         return {'by': by, 'app': in_bot(owner, 'state', '--by', by)}
+    if command == 'mail-read' and not args:
+        return mail(owner, 'read')
+    if command == 'mail-save' and not args:
+        payload = sys.stdin.buffer.read(16385)
+        if len(payload) > 16384:
+            raise BotError('設定資料過大。')
+        with lock('mail-settings'):
+            return changed(by, 'mail-settings', lambda: mail(owner, 'save', payload))
     if command in ('pair', 'cancel') and len(args) == 1 and args[0] in KINDS:
         kind = args[0]
         with lock(f'{by}-{kind}'):

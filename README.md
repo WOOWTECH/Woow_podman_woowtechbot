@@ -1,5 +1,7 @@
 # woowtechbot for Podman
 
+本分支是 `0.1.7-rc.31-1` 的既有主機升級版，使用已核對的 HA rc.31 匯入映像；安裝前必須具備固定 image config ID。[交付與還原方式](docs/rc31-import.md) 說明來源、驗證及限制。目前不宣稱 rc.31 已發布到 GHCR，以下歷史驗收不代表這一版已完成正式驗收。
+
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
 > **狀態：核心與兩個對外網址已在實機上驗證（2026-11-24，Intel N100、Ubuntu 24.04、Podman 4.9.3）；早期 Pixel Tablet 驗過手機 App 配對、聊天、附件上下傳、背景返回、短暫斷線及背景通知。Email 登入信曾在測試模式實收並登入（2026-11-25）；冷備份與還原、Codex 真模型長回覆、OpenAI 相容閘道真上游長回覆與大型工具參數，以及原有兩個 Claude bot 的真模型回覆已驗證（2026-11-26）。目前新版 POCO 的 Podman FCM 實收、正式非測試模式 Email 寄碼驗碼與 Cockpit 管理頁實際點擊仍待驗收。** HA 基底映像目前需要 GHCR 讀取權限；Podman 衍生映像尚未推送 registry。
@@ -8,7 +10,7 @@ woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://gith
 
 ## 它怎麼運作
 
-Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.7-rc.27`，以 digest 固定），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
+Podman 版直接執行 HA 外掛 rc.31 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
 2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
@@ -19,7 +21,7 @@ Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:
 
 - x86_64 主機（映像只有 amd64）、rootless Podman 4.9 以上（Ubuntu 24.04）、systemd user 與 linger。
 - 映像約 6.6 GiB，資料建議至少留 20 GB；容器預設上限 4 GiB 記憶體、2 核。
-- GHCR 讀取權限：先 `podman login ghcr.io`（read:packages 權杖），或安裝時加 `--gh-auth` 使用 gh CLI 的登入。
+- 本分支需先取得並核對 [HA rc.31 固定匯入映像](docs/rc31-import.md)；既有 GHCR 登入無法取代此步驟。
 
 ## 安裝
 
@@ -27,7 +29,7 @@ Podman 版直接執行 HA 外掛的映像（`ghcr.io/woowtech/amd64-woowtechbot:
 git clone https://github.com/WOOWTECH/Woow_podman_woowtechbot.git
 cd Woow_podman_woowtechbot
 scripts/install.sh            # 第一次只會建立設定檔 ~/.config/woowtechbot/woowtechbot.env
-scripts/install.sh --gh-auth  # 看過設定後再執行一次：拉映像、建置、檢查設定、啟動
+scripts/install.sh            # 核對匯入映像並看過設定後：建置、檢查設定、啟動
 ```
 
 `install.sh` 可以重複執行，沒有變更就不會重啟。改了設定或密鑰後，再執行一次即可套用。
@@ -133,6 +135,8 @@ scripts/install.sh
 
 ## Email 驗證碼登入
 
+Cockpit 的 woowtechbot 管理頁提供「Email 登入設定」：可讀取、填寫首位管理員 email、公司登入信代寄網址及這台主機的專用權杖。已設定的權杖不會顯示，欄位留白會保留原值；儲存只更新設定並標記待套用，不會重啟服務或寄信。待目前工作完成後，在主機執行 `scripts/install.sh` 才會驗證設定並套用。首位管理員信箱只在首次沒有管理員時初始化，已存在的管理員與裝置不會因此改變。這是登入驗證碼設定，不是一般郵件或備份失敗通知。
+
 信件由公司的代寄服務寄出，主機上不放 SMTP 密碼。每一台主機要有自己的代寄憑證，不沿用 HA 的。憑證由公司平台的系統管理員核發，需要提供：
 
 - 站點名稱與負責人；
@@ -161,6 +165,41 @@ podman exec --user maus -e HOME=/data woowtechbot openmausbot access remove 信�
 
 驗收：收件匣收到 8 碼驗證碼並成功登入一次；同一碼再用會被拒（401）。通過後才由管理員關掉測試模式。憑證最長 365 天，到期前要換發。
 
+## Google Gemini（Antigravity）
+
+首次建構 Podman 映像時，安裝程式會從 Google 下載與此版本應用程式相容的 Antigravity ACP 執行環境，核對固定大小與 SHA-256 後放入映像；建構本身仍不連網。下載約 337 MB，解壓後約 1.06 GB，建構暫存與映像都需要額外空間。下載或校驗失敗時，安裝會停止，不會套用不完整的映像。新建映像先以無網路、無帳號資料的暫存容器確認 ACP 初始化，再更新映像標籤；檢查不通過時保留原有標籤。
+
+如果主機無法連到 Google，可以先從官方來源取得與本版相符的封存檔，再執行 `WTB_ANTIGRAVITY_ARCHIVE=/path/to/archive.zip scripts/install.sh`；安裝程式仍會核對完全相同的大小與 SHA-256。建構前會檢查暫存目錄及 Podman 映像儲存位置的可用空間；同一個檔案系統會合併估算。未來更新基底時，需同步核對應用程式內的版本固定值及預裝檔案，再重新驗收。
+
+安裝程式會在主機私有狀態目錄依映像 ID 保存驗證紀錄，重跑時先核對紀錄再讀取設定用的 secrets。若同名映像是從其他地方匯入，沒有這台主機的紀錄，需以 `scripts/install.sh --rebuild` 重新建構及驗證，或以 `--adopt-image` 核對現成映像（見「採用現成映像」）；舊版回復仍須保留對應的映像與 checkout。此紀錄防止誤用未驗證映像，不能防止同一主機使用者自行修改本機程式及容器儲存。
+
+驗證通過後，安裝程式會改用該映像的 ID（不是版本標籤）重新產生並安裝服務單元，所以服務之後每次重啟或開機，啟動的都是驗證過的那一份；日後即使有人把版本標籤改指到別的映像，已安裝的服務也不受影響。代價是 `podman ps` 的映像欄會顯示 `sha256:…` 而不是版本名；版本標籤與驗證紀錄都還在。回復舊版時，舊版 checkout 會重新安裝它自己的單元，所以舊映像要保留。
+
+安裝後到「設定 → AI → Google Gemini（Antigravity）」登入自己的 Google 帳號，再選擇該帳號提供的模型。執行環境預裝不等於帳號已登入或模型已通過驗收；各帳號仍各自授權。若原資料目錄已有應用程式管理的對應 runtime，應用程式會先使用既有版本與帳號資料。
+
+## 採用現成映像（內部使用）
+
+不想在每台主機各自下載 Google 檔案、各自建構時，可以採用別處已建好並驗證過的映像，例如公司私有登錄裡的安裝包。這台主機不必匯入 HA 基底映像，因為現成映像已帶著基底的所有層：
+
+```bash
+scripts/install.sh --adopt-image ghcr.io/<組織>/woowtechbot-podman@sha256:<摘要> --gh-auth
+```
+
+參照可以是映像 ID、`podman load` 之後的 `localhost/…` 名稱，或登錄上的完整參照；不接受沒有登錄主機的短名稱，也不接受 `docker://`、`oci-archive:` 這類傳輸前綴。私有登錄要加 `--gh-auth`（或事先 `podman login ghcr.io`），登入用的金鑰只放在暫存記憶體檔案，不會出現在指令列或寫上硬碟。請盡量用「名稱@sha256:摘要」：標籤可以被登錄的擁有者改指到別的映像，摘要不行，摘要從發佈紀錄取得；用標籤時安裝程式會提醒。拉取前會檢查可用空間：已有基底映像至少 4 GiB，沒有則至少 12 GiB，以免寫滿硬碟拖垮正在執行的 bot。
+
+採用不會相信這個映像。在這台主機上，安裝程式先在不執行映像內任何程式的情況下核對：
+
+- 標籤與設定：應用程式名稱、版本（必須等於這個 checkout 的 `VERSION`）、基底映像、平台 linux/amd64，啟動命令與 `PATH` 必須和 `image/Containerfile` 一致；
+- 基底：映像最前面的 87 層必須與固定的基底映像（`scripts/common.sh` 的 `WTB_BASE_IMAGE`）完全相同，之後至少再多一層；
+- Google 的兩個檔案：目錄裡只能有這兩個一般檔案，大小與 SHA-256 必須等於固定值（和 `image/Containerfile` 檢查的同一組），屬於 root，其他人不可寫、沒有 setuid；
+- Podman 外殼檔案（`image/rootfs/opt/woowtechbot-podman`）：必須與這個 checkout 逐位元組相同，不能多也不能少。
+
+全部相符後，才在無網路、唯讀的暫存容器裡做和建構相同的 ACP 初始化檢查（確認是 1.4.3）。這一關也通過，才寫驗證紀錄、更新版本標籤；其後照常檢查設定，並以映像 ID 重新產生服務單元。任何一步失敗，標籤、驗證紀錄與已安裝的服務單元都維持原狀；已拉下的映像留在本機，不要時用 `podman rmi` 移除。採用的就是目前已在執行的那一份時，單元檔不變，不會重啟。`--dry-run` 只列出會做的事，不拉取也不核對。`--adopt-image` 和 `--rebuild` 不能同時使用。
+
+這些核對證明 Google 的檔案、Podman 外殼和基底層是對的，但不是整個映像每個位元組的證明；要確定與建置主機驗證過的那一份完全相同，請用摘要。維護者改了固定值（Google 版本、基底）之後，`tests/test_verify_adopted_image.py` 會提醒同步 `scripts/verify-adopted-image.py`；`tests/adopt-image-fixtures.sh` 可以拿一個本機映像與它的竄改版實測一遍。
+
+請只放在公司內部的私有登錄：映像含 Google 的專有檔案，對外散布前須先取得 Google 同意。
+
 ## 選用的模型請求閘道（llm-gw）
 
 這是容器內的模型請求轉送程式，預設關閉。模型請求沒有指定輸出長度時，它會補上上限，避免上游服務採用過小的預設值而截斷回覆或工具參數。已指定的上限會照原樣轉送；`WTB_LLM_GW_MAX_TOKENS` 也會傳給應用程式的 OpenAI 相容模型驅動，預設是 32000。
@@ -180,6 +219,12 @@ WTB_LLM_GW_MAX_TOKENS=32000
 - 停用前，先把模型供應商端點改回可連線的上游，再設 `WTB_LLM_GW_ENABLED=false` 並重新套用。
 
 `tests/ha-suites.sh <HA 外掛的 checkout> llm-gw` 以同版本 HA 測試及隔離容器內的模擬上游，驗證預設停用、設定傳入、輸出上限、授權與路徑轉送、串流、中斷取消、錯誤回傳、重啟及閘道故障時容器退出。測試不連外、不使用正式模型金鑰。實機另以真上游驗證了 50 段長回覆（5,227 輸出 tokens）、自動補入 32,000 輸出上限、串流大型工具參數（18,821 字元）、重啟後健康狀態與 bot 回覆。指定的 Nemotron 免費模型在工具參數中只產生 1,024 字元，直連上游也一樣；大型參數因此以同一供應商的 `openai/gpt-6-sol` 模型驗證。詳見 `docs/validation/podman-real-provider-20261126.json`。
+
+## 檔案製作與交付
+
+映像包含 LibreOffice、FFmpeg 和 Python 文件工具，可製作 PDF、Word、PowerPoint、MP4、HTML、ZIP、Excel、CSV 與圖片。`file-delivery` 指引會在相關需求時提醒機器人檢查檔案內容，並以 `attach_file` 附到對話。映像建置時會檢查核心套件是否仍存在；不同的 VM 或遠端電腦需另行確認其工具。
+
+附件介面支援 PDF、Office、MP4、PNG、ZIP、HTML 和 SVG。HTML 與 SVG 保留原始內容和副檔名，以附件下載，避免在服務的網站網域直接執行。單一檔案上限為 100 MiB，圖片上限為 10 MiB，每次回覆最多附 10 個檔案。製作完成不等於附件已送出，仍須確認附檔成功。
 
 ## 圖示
 

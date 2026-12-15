@@ -28,6 +28,8 @@ jobs:
         run: for f in cockpit/page/bot.js tests/cockpit-lab/fake-app.cjs tests/cockpit-page.cjs tests/llm-gw.cjs tests/maintenance-private-socket.cjs; do node --check "$f"; done
       - name: Cockpit page helper (fake podman, the real pair.cjs, a stand-in app)
         run: python3 tests/test_cockpit_helper.py -v
+      - name: Cockpit sign-in mail settings
+        run: python3 tests/test_cockpit_mail.py -v
       - name: Backup archive path guard
         run: python3 tests/test_backup_tar.py -v
       - name: Scheduled backup safety decisions
@@ -42,6 +44,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y age rclone
       - name: Encrypted offsite copy with disposable local remote
         run: bash tests/offsite-backup.sh
+      - name: Antigravity build context verification
+        run: python3 tests/test_prepare_antigravity.py -v
+      - name: Prebuilt image checks (labels, base layers, Google files, Podman files)
+        run: python3 tests/test_verify_adopted_image.py -v
+      - name: Adopting a prebuilt image (install.sh --adopt-image with test doubles)
+        run: python3 tests/test_adopt_image.py -v
 
   repo:
     runs-on: ubuntu-24.04
@@ -51,9 +59,13 @@ jobs:
         run: |
           set -eu
           grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?-[0-9]+' VERSION
-          grep -qE '^WTB_BASE_IMAGE=ghcr\.io/woowtech/amd64-woowtechbot@sha256:[0-9a-f]{64}$' scripts/common.sh
+          grep -qE '^WTB_BASE_IMAGE=(ghcr\.io/woowtech/amd64-woowtechbot@)?sha256:[0-9a-f]{64}$' scripts/common.sh
           # the HA add-on version in VERSION matches the base tag
           ha=$(sed -E 's/-[0-9]+$//' VERSION)
-          grep -qx "WTB_BASE_TAG=ghcr.io/woowtech/amd64-woowtechbot:$ha" scripts/common.sh
+          if grep -q '^WTB_BASE_IMAGE=sha256:' scripts/common.sh; then
+            grep -qx "WTB_BASE_TAG=verified-ha-import:$ha" scripts/common.sh
+          else
+            grep -qx "WTB_BASE_TAG=ghcr.io/woowtech/amd64-woowtechbot:$ha" scripts/common.sh
+          fi
           ! grep -rInE '(wtbha?1\.[0-9a-f]{8}-[0-9a-f]{4}-|private_[A-Za-z0-9_-]{8,}/mcp|gh[ops]_[A-Za-z0-9]{20,}|eyJhIjoi[A-Za-z0-9+/=]{40,})' \
             --exclude-dir=.git .
