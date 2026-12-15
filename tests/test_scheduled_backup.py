@@ -22,8 +22,15 @@ SOURCE = SCRIPTS / 'backup-scheduled.sh'
 IDLE_BOTS = '{"bots":[{"id":"b1","waitingForTeammates":false,"tasks":[{"threadId":"t1","busy":false},{"threadId":"t2","busy":false}]}]}'
 LEASE = 'c0ffee00-1234-4abc-8def-0123456789ab'  # what the stand-in application issues; must never be logged
 SERVICE = 'systemctl --user is-active --quiet woowtechbot.service'
-ALLOWED = (SERVICE, 'systemctl --user show-environment', 'podman inspect --format {{.ImageName}} woowtechbot',
-           'podman exec -i woowtechbot node --input-type=module')
+IMAGE_ID = 'ab' * 32  # the image this checkout's tag names, and the one the container runs unless a test says otherwise
+ALLOWED = (SERVICE, 'systemctl --user show-environment', 'podman inspect --format {{.Image}} woowtechbot',
+           'podman image inspect --format {{.Id}} expected-image', 'podman exec -i woowtechbot node --input-type=module')
+# The container's image, as podman tells it for one started by its ID: the ID, and no tag anywhere.
+INSPECT = '''case $1 in
+  inspect) [[ $3 == '{{.Image}}' ]] || exit 2; printf '%s\\n' "${IMAGE:-$IMAGE_ID}"; exit 0 ;;
+  image) [[ $2 == inspect && $5 == expected-image && -z ${NO_IMAGE:-} ]] || exit 125; printf '%s\\n' "$IMAGE_ID"; exit 0 ;;
+esac
+'''
 
 
 # What the fake podman writes for each call (a program given with -e spans lines: keep one line per call)
@@ -53,7 +60,7 @@ class Harness(unittest.TestCase):
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}', TEST_ROOT=str(self.root),
                         HOME=str(self.root / 'home'), QL_STATE_ROOT=str(self.root / 'state'),
-                        XDG_RUNTIME_DIR=str(self.root), LEASE=LEASE,
+                        XDG_RUNTIME_DIR=str(self.root), LEASE=LEASE, IMAGE_ID=IMAGE_ID,
                         BOTS_JSON=IDLE_BOTS)
         for name in ('QL_LOCK_HELD', 'WTB_HOLD_STOP_DEADLINE'):
             self.env.pop(name, None)
@@ -67,13 +74,9 @@ case "$*" in
 esac
 exit 0
 ''')
-        write_command(self.bin, 'podman', LOG_CALL + '''
-case $1 in
-  inspect) printf '%s\\n' "${IMAGE:-expected-image}"; exit 0 ;;
-  exec) ''' + RUN_IN_CONTAINER + ''' ;;
-esac
-exit 2
-''')
+        write_command(self.bin, 'podman', LOG_CALL + INSPECT + '''
+[[ $1 == exec ]] || exit 2
+''' + RUN_IN_CONTAINER)
         (self.root / 'application.cjs').write_text(APPLICATION)
 
     def tearDown(self):
@@ -142,7 +145,8 @@ class ScheduledBackup(Harness):
         shutil.copyfile(SCRIPTS / 'lib' / 'quadlet-lib.sh', scripts / 'lib' / 'quadlet-lib.sh')
         # Retention never runs from here: a call to it would leave this marker.
         write_command(scripts, 'backup-retention.py', 'echo retention >> "$TEST_ROOT/calls"')
-        (scripts / 'common.sh').write_text('APP=woowtechbot\nWTB_IMAGE=expected-image\nBACKUP_ROOT="$TEST_ROOT/backups"\n')
+        (scripts / 'common.sh').write_text('APP=woowtechbot\nWTB_IMAGE=expected-image\nBACKUP_ROOT="$TEST_ROOT/backups"\n'
+                                           'app_state_dir() { printf %s "$QL_STATE_ROOT/$APP"; }\n')
         write_command(scripts, 'backup.sh', '''
 echo backup >> "$TEST_ROOT/calls"
 echo "backup ran while the hold is $(cat "$TEST_ROOT/hold-state" 2>/dev/null || echo absent)" >> "$TEST_ROOT/events"
@@ -168,8 +172,15 @@ exit "${VERIFY_EXIT:-0}"
     def calls(self):
         return self.read('calls')
 
+    def http_calls(self):
+        return self.read('http-calls')
+
     def posts(self):
         return [c for c in self.read('http-calls') if c.startswith('POST ')]
+
+    def skips(self):
+        """How many runs in a row have been skipped, as the job counts them."""
+        return self.read('state/woowtechbot/scheduled-skips')
 
     def assert_never_stopped(self, result):
         self.assertEqual(self.calls(), [])
@@ -227,6 +238,7 @@ exit "${VERIFY_EXIT:-0}"
                      '{"waitingForTeammates":false,"tasks":[{"busy":true}]}]}',
                      '{"bots":[{"busy":true,"waitingForTeammates":false,"tasks":[]}]}'):
             with self.subTest(bots=bots):
+                (self.root / 'state' / 'woowtechbot' / 'scheduled-skips').unlink(missing_ok=True)
                 result = self.run_job(BOTS_JSON=bots)
                 self.assertEqual(result.returncode, 75)
                 self.assertEqual(self.posts(), [])
@@ -283,8 +295,7 @@ exit "${VERIFY_EXIT:-0}"
                 self.assertNotIn('backup verified', result.stderr)
 
     def test_podman_failing_to_reach_the_container_fails_closed(self):
-        write_command(self.bin, 'podman', LOG_CALL + '''
-[[ $1 == inspect ]] && { echo expected-image; exit 0; }
+        write_command(self.bin, 'podman', LOG_CALL + INSPECT + '''
 [[ -f $TEST_ROOT/idle-seen ]] && exit 125
 touch "$TEST_ROOT/idle-seen"
 ''' + RUN_IN_CONTAINER + '''
@@ -296,8 +307,7 @@ touch "$TEST_ROOT/idle-seen"
         self.assertEqual(self.mutations(), [])
 
     def test_an_exec_that_fails_after_printing_an_answer_is_not_a_hold(self):
-        write_command(self.bin, 'podman', LOG_CALL + '''
-[[ $1 == inspect ]] && { echo expected-image; exit 0; }
+        write_command(self.bin, 'podman', LOG_CALL + INSPECT + '''
 if [[ -f $TEST_ROOT/idle-seen ]]; then printf '%s\\n300\\n' "$LEASE"; exit 125; fi
 touch "$TEST_ROOT/idle-seen"
 ''' + RUN_IN_CONTAINER + '''
@@ -310,8 +320,7 @@ touch "$TEST_ROOT/idle-seen"
         self.assertNotIn('maintenance hold taken', result.stderr)
 
     def test_waiting_for_the_answer_is_taken_off_the_hold(self):
-        write_command(self.bin, 'podman', LOG_CALL + '''
-[[ $1 == inspect ]] && { echo expected-image; exit 0; }
+        write_command(self.bin, 'podman', LOG_CALL + INSPECT + '''
 if [[ -f $TEST_ROOT/idle-seen && ! -f $TEST_ROOT/asked ]]; then touch "$TEST_ROOT/asked"; sleep 3; fi
 touch "$TEST_ROOT/idle-seen"
 ''' + RUN_IN_CONTAINER + '''
@@ -325,8 +334,7 @@ touch "$TEST_ROOT/idle-seen"
         self.assertGreaterEqual(int(self.read('deadline')[0]), before + 300 - 60)
 
     def test_an_exec_that_never_returns_is_given_up_before_anything_is_stopped(self):
-        write_command(self.bin, 'podman', LOG_CALL + '''
-[[ $1 == inspect ]] && { echo expected-image; exit 0; }
+        write_command(self.bin, 'podman', LOG_CALL + INSPECT + '''
 [[ -f $TEST_ROOT/idle-seen ]] && exec sleep 45
 touch "$TEST_ROOT/idle-seen"
 ''' + RUN_IN_CONTAINER + '''
@@ -442,13 +450,70 @@ touch "$TEST_ROOT/idle-seen"
                 self.assertEqual(self.posts(), [])
                 self.assert_never_stopped(result)
 
-    def test_stopped_or_different_image_skips(self):
-        for env in ({'SERVICE_EXIT': '3'}, {'IMAGE': 'other-image'}):
+    def test_a_stopped_service_is_left_alone_however_often(self):
+        for _ in range(4):
+            result = self.run_job(SERVICE_EXIT='3')
+            self.assertEqual(result.returncode, 75)
+            self.assertEqual(self.http_calls(), [])
+            self.assert_never_stopped(result)
+        self.assertEqual(self.skips(), [])
+
+    def test_another_image_than_this_checkouts_fails_and_is_not_a_skip(self):
+        for env in ({'IMAGE': 'cd' * 32}, {'IMAGE': 'localhost/woowtechbot-podman:1'}, {'NO_IMAGE': '1'}):
             with self.subTest(env=env):
                 result = self.run_job(**env)
-                self.assertEqual(result.returncode, 75)
-                self.assertEqual(self.posts(), [])
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('run scripts/install.sh. Backup not started', result.stderr)
+                self.assertEqual(self.http_calls(), [])
                 self.assert_never_stopped(result)
+        self.assertEqual(self.skips(), [])
+
+    def test_the_same_image_is_recognised_with_or_without_the_digest_prefix(self):
+        result = self.run_job('--check-only', IMAGE='sha256:' + IMAGE_ID)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    # A bot that is busy every night must not go without backups unnoticed.
+
+    BUSY = '{"bots":[{"waitingForTeammates":false,"tasks":[{"busy":true}]}]}'
+
+    def test_the_third_skipped_run_in_a_row_fails_and_so_does_every_one_after_it(self):
+        for nth, env in enumerate((dict(BOTS_JSON=self.BUSY), dict(HOLD_STATUS='409'), dict(BOTS_JSON=self.BUSY),
+                                   dict(HOLD_STATUS='409')), 1):
+            with self.subTest(nth=nth):
+                result = self.run_job(**env)
+                self.assertEqual(result.returncode, 75 if nth < 3 else 1, result.stderr)
+                self.assertIn('skipped: ', result.stderr)
+                self.assertEqual(f'the last {nth} scheduled backups were all skipped' in result.stderr, nth >= 3)
+                self.assertEqual(self.skips(), [str(nth)])
+                self.assert_never_stopped(result)
+
+    def test_a_verified_backup_starts_the_count_again(self):
+        for _ in range(2):
+            self.assertEqual(self.run_job(BOTS_JSON=self.BUSY).returncode, 75)
+        self.assertEqual(self.run_job(VERIFY_EXIT='1').returncode, 1)
+        self.assertEqual(self.skips(), ['2'], 'a backup that could not be verified is none')
+        self.assertEqual(self.run_job().returncode, 0)
+        self.assertEqual(self.skips(), [])
+        self.assertEqual(self.run_job(BOTS_JSON=self.BUSY).returncode, 75)
+
+    def test_looking_only_does_not_count_as_a_skipped_run(self):
+        for _ in range(4):
+            self.assertEqual(self.run_job('--check-only', BOTS_JSON=self.BUSY).returncode, 75)
+        self.assertEqual(self.skips(), [])
+
+    def test_an_unreadable_count_starts_again_and_one_that_cannot_be_kept_fails(self):
+        count = self.root / 'state' / 'woowtechbot' / 'scheduled-skips'
+        for content, after in {'': '1', 'x\n': '1', '-1\n': '1', '$(reboot)\n': '1', '08\n': '9', '1': '2'}.items():
+            with self.subTest(content=content):
+                count.parent.mkdir(parents=True, exist_ok=True)
+                count.write_text(content)
+                self.run_job(BOTS_JSON=self.BUSY)
+                self.assertEqual(self.skips(), [after])
+        count.unlink()
+        count.mkdir()
+        result = self.run_job(BOTS_JSON=self.BUSY)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('cannot count the skipped backups', result.stderr)
 
     def test_check_only_does_not_hold_or_back_up(self):
         result = self.run_job('--check-only')

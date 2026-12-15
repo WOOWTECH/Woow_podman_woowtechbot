@@ -4,6 +4,7 @@
 # (POST /api/workspace-backup/hold on its loopback API, reached with podman exec): new work is refused, none
 # is running, and the hold outlasts the stop. An image without that API is never stopped by this job.
 # Exit status: 0 verified backup (or --check-only found nothing in the way), 75 skipped, 1 failed, 2 usage.
+# The third night in a row that the bot is too busy fails instead of skipping, so that somebody hears of it.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -20,10 +21,31 @@ ql_require_rootless
 ql_require_user_systemd
 ql_lock "$APP"
 
-# A scheduled job must not start an intentionally stopped bot or use an image from a different checkout.
+# A busy night needs nobody. A bot that is busy every night does: it would have no backups and nobody would know.
+MAX_SKIPS=3
+skips_file=$(app_state_dir)/scheduled-skips
+skip_busy() {
+  local n=0
+  ql_info "skipped: $1"
+  ((check_only == 0)) || exit 75
+  if [[ -f $skips_file ]]; then read -r n <"$skips_file" || true; fi
+  [[ $n =~ ^[0-9]{1,6}$ ]] || n=0
+  n=$((10#$n + 1))
+  printf '%s\n' "$n" >"$skips_file" || { ql_warn "cannot count the skipped backups in $skips_file"; exit 1; }
+  ((n >= MAX_SKIPS)) || exit 75
+  ql_warn "the last $n scheduled backups were all skipped, so there is no recent one; run scripts/backup.sh when the bot can stop"
+  exit 1
+}
+
+# A scheduled job must not start an intentionally stopped bot.
 systemctl --user is-active --quiet woowtechbot.service || { ql_info 'skipped: service is not active'; exit 75; }
-image=$(podman inspect --format '{{.ImageName}}' woowtechbot) || { ql_warn 'cannot inspect the running bot'; exit 1; }
-[[ $image == "$WTB_IMAGE" ]] || { ql_warn 'running image differs from this checkout; skipped'; exit 75; }
+# Nor record this checkout's version for the data of another image. That does not pass by itself, so it is a failure.
+# Images are compared by ID: install.sh starts the image it verified by its ID, and podman then shows no tag for it.
+running=$(podman inspect --format '{{.Image}}' woowtechbot) || { ql_warn 'cannot inspect the running bot'; exit 1; }
+wanted=$(podman image inspect --format '{{.Id}}' "$WTB_IMAGE") \
+  || { ql_warn "the image of this checkout ($WTB_IMAGE) is not on this host; run scripts/install.sh. Backup not started"; exit 1; }
+[[ -n $running && ${running#sha256:} == "${wanted#sha256:}" ]] \
+  || { ql_warn 'the running image is not the one of this checkout; run scripts/install.sh. Backup not started'; exit 1; }
 
 # Failure, timeout, an unexpected response or a working/waiting bot must never be treated as idle.
 set +e
@@ -43,7 +65,7 @@ try {
 NODE
 state=$?
 set -e
-if ((state == 75)); then ql_info 'skipped: a bot is working or waiting'; exit 75; fi
+if ((state == 75)); then skip_busy 'a bot is working or waiting'; fi
 if ((state != 0)); then ql_warn "idle check failed ($state); backup not started"; exit 1; fi
 if ((check_only)); then ql_info 'service is idle and image matches; backup not started'; exit 0; fi
 
@@ -124,7 +146,7 @@ state=$?
 set -e
 case $state in
   0) ;;
-  75) ql_info 'skipped: the application is busy or already held'; exit 75 ;;
+  75) skip_busy 'the application is busy or already held' ;;
   64) ql_warn 'the running image has no maintenance hold; it is never stopped without one. Use an image that has it'; exit 1 ;;
   *) ql_warn "maintenance hold not taken ($state); nothing was stopped"; exit 1 ;;
 esac
@@ -144,4 +166,5 @@ ql_cleanup service ensure_service_up
 backup=$(WTB_HOLD_STOP_DEADLINE=$deadline bash "$REPO/scripts/backup.sh" --dest "$dest")
 [[ -d $backup && $backup == "$dest" && ! -L $backup ]] || { ql_warn 'backup returned an unexpected path'; exit 1; }
 bash "$REPO/scripts/restore.sh" "$backup" --verify-only
+rm -f -- "$skips_file"
 ql_info "scheduled backup verified: $backup"

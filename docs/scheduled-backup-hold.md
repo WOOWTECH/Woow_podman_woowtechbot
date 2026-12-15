@@ -9,10 +9,11 @@ hold is running and the owner turns the schedule on. Deleting old backups stays 
 
 ## The sequence
 
-1. **Looks only.** The service is active, the running image is this checkout's, and
+1. **Looks only.** The service is active (a stopped bot exits 75), the running image is this checkout's, and
    `GET /api/bots?messages=0` shows every task idle (`bots[].tasks[].busy`) and nobody waiting for teammates
-   (`bots[].waitingForTeammates`). A working or waiting bot exits 75; an answer that cannot be read exits 1.
-   `--check-only` ends here.
+   (`bots[].waitingForTeammates`). A working or waiting bot exits 75; another image, or an answer that cannot be read,
+   exits 1. Images are compared by ID: `install.sh` starts the one it verified by its ID, and podman then shows that ID
+   for the container, not a tag. `--check-only` ends here.
 2. **The hold.** `POST /api/workspace-backup/hold {"ttlSeconds":300}` on the application's loopback API, reached
    with `podman exec` (the API is not published; only someone who can run podman as this account can call it, as
    with `scripts/pair.sh`). The application takes its maintenance gate only if no counted request is running and
@@ -42,7 +43,10 @@ hold is running and the owner turns the schedule on. Deleting old backups stays 
 | `podman exec` fails or times out (30 s) | exit 1, nothing stopped |
 
 Exit 75 is configured as a success status of `woowtechbot-backup.service`, so a skipped day sends no failure email;
-exit 1 does (once the notification service is set up, see `docs/backup-email-paas.md`).
+exit 1 does (once the notification service is set up, see `docs/backup-email-paas.md`). A bot that is busy at 01:20
+every day would be skipped for ever without a word, so the third skip in a row for a busy bot or application exits 1,
+and so does every later one until a backup succeeds. The count is in `scheduled-skips` in this package's state
+directory; `--check-only` neither reads nor changes it, and a day with the bot stopped does not count.
 
 ## Lengths
 
@@ -73,15 +77,23 @@ SIGKILL, or the answer never arrived) ends by itself after its time and the appl
   release), each answer above, a failed backup, a failed check, a service left stopped, a SIGTERM during the backup,
   that no lease id reaches an output, an argument or a log, that retention is never run, that the real
   `backup.sh` refuses to stop the service after the deadline, and that the unit's `ExecStopPost` starts the bot for a
-  killed job only (its command is run with each `SERVICE_RESULT`; systemd itself is not).
+  killed job only (its command is run with each `SERVICE_RESULT`).
+* `tests/scheduled-backup.sh` (CI: `scheduled-backup.yml`): the job with real rootless podman 4.9.3 and real systemd
+  255, with this repo's units, scripts, lock and failure mail, installed the way `install.sh` does it. Only the application
+  is a stand-in. Nothing is stopped when the bot works, when work arrives after the look, when the image has no hold or is
+  not this checkout's, or when the hold is too short; the third skip in a row fails and its mail arrives; a quiet night
+  leaves one verified private backup whose copy was taken after the bot had stopped, and it had stopped while held; the
+  bot runs again after the job is killed during the copy, killed while the bot is stopping, and told to stop; the timer
+  waits for 01:20 in Taipei and starts the job. It fails for a job that compares the images by name, as the first version
+  did: that never matches a bot `install.sh` started, so every day would have been skipped as a success.
 * The same script against a real application server started from source (isolated data directory, loopback port):
   hold taken and released, the server refusing new work and answering health while `backup.sh` ran, a busy
   server answering 409 (exit 75), and a server without the hold answering 404 (exit 1). This found that the idle
   look cannot rely on a top-level `busy`: the application sends it only for a bot that has already run a turn, so the
   first version of that look exited 1 as soon as one bot was new. It reads `bots[].tasks[].busy` now.
-* Not tested: a real image (none has the hold yet), real podman and systemd, a real stop of the service under a hold
-  (done against the application alone: it exits with status 0 inside its shutdown budget and records no
-  interruption), a full-size volume.
+* Not tested: the real image under this job (no published image has the hold yet; the application alone exits with
+  status 0 inside its shutdown budget when it is stopped under a hold, and records no interruption), and a full-size
+  volume.
 
 ## Trying it by hand, once an image has the hold
 

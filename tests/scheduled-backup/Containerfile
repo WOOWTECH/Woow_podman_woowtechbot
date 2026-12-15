@@ -1,0 +1,5 @@
+# The image of tests/scheduled-backup.sh: Node 24 and this repo's health check as in the real image, and app.cjs
+# where the real entry point is.
+FROM docker.io/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+COPY image/rootfs/opt/woowtechbot-podman/healthcheck.cjs /opt/woowtechbot-podman/healthcheck.cjs
+COPY tests/scheduled-backup/app.cjs /opt/woowtechbot-podman/entry.cjs

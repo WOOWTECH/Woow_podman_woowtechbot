@@ -16,6 +16,13 @@ the revision of this repo's packaging on it.
   backups are unchanged.
 - `backup-schedule/woowtechbot-backup.service` starts the bot again when the job was killed outright (out of memory,
   or a stop that took too long) after it had stopped the service.
+- The scheduled job compares the running image with this checkout's by ID. It compared names, but `install.sh` starts
+  the image by its ID and podman then shows no tag for it, so on an installed host the job would have skipped every day,
+  as a success and without a mail. Another image than this checkout's is now a failure (exit 1), not a skip.
+- The third skip in a row for a busy bot or application is a failure (exit 1), so that a bot that is busy at 01:20
+  every day does not go without backups unnoticed.
+- `tests/scheduled-backup.sh` runs the job with real podman and systemd and a stand-in for the application; CI runs it
+  when the backup, its units or the scripts change.
 - The scheduled job's idle check required a top-level `busy` on every bot, but the application sends it only for a
   bot that has already run a turn, so a fresh or newly created bot made the check exit 1 on every run. It now reads
   `bots[].tasks[].busy` (always there) and `bots[].waitingForTeammates`, still honours a top-level `busy` when one
