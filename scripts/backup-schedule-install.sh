@@ -4,7 +4,7 @@ set -euo pipefail
 case ${1:-} in
   install)
     (($# == 1)) || exit 2
-    echo 'Installation disabled: scheduled cold backup requires an application maintenance lease.' >&2
+    echo 'Installation disabled: the daily backup stays off until the running image has the application maintenance hold and the owner turns it on (docs/scheduled-backup-hold.md).' >&2
     exit 1
     ;;
   status)

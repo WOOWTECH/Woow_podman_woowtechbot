@@ -3,6 +3,23 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## Unreleased: scheduled cold backup holds the application's maintenance gate (VERSION unchanged)
+
+- `scripts/backup-scheduled.sh` is written to run again, but only against an image whose application has the
+  maintenance hold (`POST /api/workspace-backup/hold`). After its checks it asks for the hold (300 s) through
+  `podman exec` on the loopback API, runs `backup.sh` while the application refuses new work, verifies the backup,
+  and on every way out releases the hold and starts the service if it is not running. A busy application (409)
+  is a skip, exit 75; an image without the hold (404), an unreadable answer or any refusal exits 1 and nothing is
+  stopped. No image has the hold yet, so today this job refuses; see `docs/scheduled-backup-hold.md`.
+- `scripts/backup.sh` refuses to stop the service after the time in `WTB_HOLD_STOP_DEADLINE` (only the scheduled
+  job sets it), so a slow free-space check cannot let the hold run out before the stop. Manual backups are unchanged.
+- The scheduled job's idle check required a top-level `busy` on every bot, but the application sends it only for a
+  bot that has already run a turn, so a fresh or newly created bot made the check exit 1 on every run. It now reads
+  `bots[].tasks[].busy` (always there) and `bots[].waitingForTeammates`, still honours a top-level `busy` when one
+  is present, and an answer of any other shape still exits 1.
+- Unchanged: `scripts/backup-schedule-install.sh install` still refuses, and the job never deletes backups
+  (`backup-retention.py --apply` is still refused). Nothing in the image changes, so VERSION and the image tag stay.
+
 ## Unreleased: Cockpit settings page (VERSION unchanged)
 
 - Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.

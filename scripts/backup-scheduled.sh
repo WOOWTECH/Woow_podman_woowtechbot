@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Scheduled same-host backup. Exit 75 means skipped: no running work is intentionally stopped.
-# The idle check cannot prevent a request arriving between the check and service stop.
+# Scheduled same-host cold backup. Exit 75 means skipped: nothing was stopped and nothing needs attention.
+# The service is stopped only after the application has agreed to hold its maintenance gate for this job
+# (POST /api/workspace-backup/hold on its loopback API, reached with podman exec): new work is refused, none
+# is running, and the hold outlasts the stop. An image without that API is never stopped by this job.
+# Exit status: 0 verified backup (or --check-only found nothing in the way), 75 skipped, 1 failed, 2 usage.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -30,10 +33,12 @@ try {
   if (!response.ok) process.exit(1);
   const body = await response.json();
   if (!Array.isArray(body.bots)) process.exit(1);
+  // Work is on a bot's tasks (one per thread); a top-level busy is honoured where a server sends one.
   for (const bot of body.bots) {
-    if (typeof bot.busy !== 'boolean' || typeof bot.waitingForTeammates !== 'boolean') process.exit(1);
-    if (bot.busy || bot.waitingForTeammates) process.exit(75);
+    if (typeof bot.waitingForTeammates !== 'boolean' || !Array.isArray(bot.tasks)) process.exit(1);
+    if (bot.tasks.some(task => typeof task?.busy !== 'boolean') || ('busy' in bot && typeof bot.busy !== 'boolean')) process.exit(1);
   }
+  if (body.bots.some(bot => bot.busy === true || bot.waitingForTeammates || bot.tasks.some(task => task.busy))) process.exit(75);
 } catch { process.exit(1); }
 NODE
 state=$?
@@ -42,7 +47,98 @@ if ((state == 75)); then ql_info 'skipped: a bot is working or waiting'; exit 75
 if ((state != 0)); then ql_warn "idle check failed ($state); backup not started"; exit 1; fi
 if ((check_only)); then ql_info 'service is idle and image matches; backup not started'; exit 0; fi
 
-# An idle observation is not a lease. Do not stop the live service until the
-# application can hold its maintenance gate through service shutdown.
-ql_warn 'scheduled cold backup disabled: application maintenance lease is not available'
-exit 1
+# Scheduled backups live apart from manual and pre-restore backups. Retention never touches those, and this
+# job never runs it: deleting backups stays off (see backup-retention.py).
+schedule_root=$BACKUP_ROOT/scheduled
+[[ ! -L $schedule_root ]] || { ql_warn 'scheduled backup directory is a symlink'; exit 1; }
+(umask 077; mkdir -p -- "$schedule_root")
+chmod 700 -- "$schedule_root"
+dest=$schedule_root/backup-$(date -u +%Y%m%d-%H%M%S)
+n=2
+while [[ -e $dest || -L $dest ]]; do dest=$schedule_root/backup-$(date -u +%Y%m%d-%H%M%S)-$n; n=$((n + 1)); done
+
+# The idle check above is only a look. What keeps work from arriving later is the application's own
+# maintenance gate, held for this job. Its lease id lets whoever has it release the hold: it stays in this
+# shell, never in an environment, argument, URL or log line (podman exec gets it on stdin).
+HOLD_SECONDS=300 # asked for (the application accepts 5 to 600): backup.sh's checks, then the stop
+HOLD_MARGIN=60   # what must be left of it when the stop begins: systemd's stop timeout
+hold_id=''
+read -r -d '' HOLD_TAKE_JS <<'NODE' || true
+const fail = (code, why) => { process.stderr.write(`${why}\n`); process.exit(code); };
+try {
+  const response = await fetch('http://127.0.0.1:8799/api/workspace-backup/hold', {
+    method: 'POST', headers: {'content-type': 'application/json'},
+    body: JSON.stringify({ttlSeconds: Number(process.argv[1])}), signal: AbortSignal.timeout(20000),
+  });
+  let body = {};
+  try { const parsed = JSON.parse(await response.text()); if (parsed && typeof parsed === 'object') body = parsed; } catch {}
+  const why = String(body.error ?? '').replace(/[^\x20-\x7e]/g, ' ').slice(0, 200);
+  if (response.status === 409) fail(75, why);
+  if (response.status === 404) fail(64, 'this image has no maintenance hold');
+  if (response.status !== 200) fail(1, `the application answered ${response.status}: ${why}`);
+  if (body.held !== true || typeof body.leaseId !== 'string' || !Number.isInteger(body.ttlSeconds)) fail(1, 'the answer is not a maintenance hold');
+  process.stdout.write(`${body.leaseId}\n${body.ttlSeconds}\n`);
+} catch { fail(1, 'no usable answer'); }
+NODE
+read -r -d '' HOLD_RELEASE_JS <<'NODE' || true
+let id = '';
+for await (const chunk of process.stdin) id += chunk;
+try {
+  const response = await fetch('http://127.0.0.1:8799/api/workspace-backup/hold', {
+    method: 'DELETE', headers: {'content-type': 'application/json'},
+    body: JSON.stringify({leaseId: id.trim()}), signal: AbortSignal.timeout(20000),
+  });
+  process.exit(response.status === 200 ? 0 : response.status === 404 ? 64 : 1);
+} catch { process.exit(1); }
+NODE
+
+# Give the application back. A hold that is already over (the service was restarted, or the time ran out)
+# is not a problem; one that cannot be released ends by itself within HOLD_SECONDS.
+release_hold() {
+  local id=$hold_id status=0
+  [[ -n $id ]] || return 0
+  hold_id=''
+  printf '%s' "$id" | timeout 30 podman exec -i woowtechbot node --input-type=module -e "$HOLD_RELEASE_JS" || status=$?
+  case $status in
+    0) ql_info 'maintenance hold released' ;;
+    64) ql_info 'maintenance hold had already ended' ;;
+    *) ql_warn "could not release the maintenance hold ($status); it ends by itself within $HOLD_SECONDS s" ;;
+  esac
+  return 0
+}
+# backup.sh starts again what it stopped, even when it fails; this covers it being killed in between.
+ensure_service_up() {
+  systemctl --user is-active --quiet woowtechbot.service && return 0
+  ql_warn 'woowtechbot.service is not running after the backup job; starting it'
+  systemctl --user start woowtechbot.service || ql_warn 'could not start woowtechbot.service; start it by hand'
+  return 0
+}
+ql_cleanup hold release_hold
+
+set +e
+answer=$(timeout 30 podman exec -i woowtechbot node --input-type=module -e "$HOLD_TAKE_JS" -- "$HOLD_SECONDS" </dev/null)
+state=$?
+set -e
+case $state in
+  0) ;;
+  75) ql_info 'skipped: the application is busy or already held'; exit 75 ;;
+  64) ql_warn 'the running image has no maintenance hold; it is never stopped without one. Use an image that has it'; exit 1 ;;
+  *) ql_warn "maintenance hold not taken ($state); nothing was stopped"; exit 1 ;;
+esac
+granted=''
+{ IFS= read -r hold_id; IFS= read -r granted; } <<<"$answer" || true
+if [[ ! $hold_id =~ ^[A-Za-z0-9-]{8,128}$ || ! $granted =~ ^[0-9]{1,4}$ ]]; then
+  hold_id=''
+  ql_warn 'the application gave no usable hold; nothing was stopped (a hold it may have taken ends by itself)'
+  exit 1
+fi
+ql_info "maintenance hold taken for $granted s"
+deadline=$(($(date +%s) + granted - HOLD_MARGIN))
+
+# ql_lock is inherited by the child scripts. backup.sh prints only the backup path on stdout; it stops the
+# service, copies, starts it and waits until it is healthy, and refuses to stop it after the deadline.
+ql_cleanup service ensure_service_up
+backup=$(WTB_HOLD_STOP_DEADLINE=$deadline bash "$REPO/scripts/backup.sh" --dest "$dest")
+[[ -d $backup && $backup == "$dest" && ! -L $backup ]] || { ql_warn 'backup returned an unexpected path'; exit 1; }
+bash "$REPO/scripts/restore.sh" "$backup" --verify-only
+ql_info "scheduled backup verified: $backup"
