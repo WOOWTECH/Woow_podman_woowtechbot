@@ -1,0 +1,9 @@
+[Unit]
+Description=Send woowtechbot backup failure email
+Documentation=https://github.com/WOOWTECH/Woow_podman_woowtechbot
+
+[Service]
+Type=oneshot
+LoadCredential=backup-smtp-password:%h/.config/woowtechbot/backup-smtp-password
+ExecStart=/usr/bin/python3 @REPO@/scripts/backup-notify.py --failure
+TimeoutStartSec=60s

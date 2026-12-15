@@ -1,0 +1,61 @@
+name: scheduled backup
+# The daily backup job with real rootless podman and a real user service manager: tests/scheduled-backup.sh, with a
+# small stand-in for the application. ubuntu-24.04 has the podman (4.9.3) and systemd (255) of the hosts this targets.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backup-schedule/**"
+      - "config/**"
+      - "image/rootfs/opt/woowtechbot-podman/healthcheck.cjs"
+      - "quadlet/**"
+      - "scripts/**"
+      - "tests/scheduled-backup/**"
+      - "tests/scheduled-backup.sh"
+      - "tests/test_backup_notify.py"
+      - "VERSION"
+      - ".github/workflows/scheduled-backup.yml"
+  pull_request:
+    paths:
+      - "backup-schedule/**"
+      - "config/**"
+      - "image/rootfs/opt/woowtechbot-podman/healthcheck.cjs"
+      - "quadlet/**"
+      - "scripts/**"
+      - "tests/scheduled-backup/**"
+      - "tests/scheduled-backup.sh"
+      - "tests/test_backup_notify.py"
+      - "VERSION"
+      - ".github/workflows/scheduled-backup.yml"
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman --version
+          systemctl --version | head -1
+      - name: Run the job through a good night and bad ones
+        env:
+          WTB_TEST_THROWAWAY_ACCOUNT: "1"
+        run: |
+          set -euo pipefail
+          # The account's own service manager is what runs the job; a runner does not always start it.
+          XDG_RUNTIME_DIR=/run/user/$(id -u)
+          DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS
+          sudo loginctl enable-linger "$(id -un)"
+          for _ in $(seq 40); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.5; done
+          tests/scheduled-backup.sh
+      - name: Nothing is left behind
+        run: |
+          set -euo pipefail
+          test -z "$(podman volume ls -q)"
+          test -z "$(podman ps -aq)"
+          test ! -e ~/.config/woowtechbot

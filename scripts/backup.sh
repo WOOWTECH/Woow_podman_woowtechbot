@@ -59,6 +59,14 @@ restart_bot() {
     app_wait_healthy woowtechbot 300 woowtechbot.service
   fi
 }
+# backup-scheduled.sh holds the application's maintenance gate for a limited time and passes the last second
+# (since boot) at which the stop may begin. Later, work could be admitted after the hold ended and be cut by the stop.
+if ((was_active)) && [[ -n ${WTB_HOLD_STOP_DEADLINE:-} ]]; then
+  [[ $WTB_HOLD_STOP_DEADLINE =~ ^[0-9]{1,12}$ ]] || ql_die "WTB_HOLD_STOP_DEADLINE is not a time in seconds"
+  read -r uptime _ </proc/uptime
+  ((${uptime%%.*} < 10#$WTB_HOLD_STOP_DEADLINE)) \
+    || ql_die "the application's maintenance hold would end before the service stops; nothing was stopped"
+fi
 ql_cleanup restart_bot restart_bot
 if ((was_active)); then
   ql_info "stopping woowtechbot for a consistent backup"

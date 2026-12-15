@@ -259,6 +259,20 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 備份會放在 `~/.local/share/woow-backups/woowtechbot/backup-<時間>/`，包含資料磁碟匯出、設定檔、版本資訊和 SHA-256 校驗值。資料磁碟有 bot、對話、附件、模型登入與裝置登入狀態，所以目錄設為 0700、檔案設為 0600，搬到別處時也要保持私密。備份時會停止 bot，避免 SQLite 等檔案在寫入中被複製；若原本是執行中，完成後會啟動並檢查健康。備份不自動刪除。
 
+每日冷備份仍**禁止安裝**（`scripts/backup-schedule-install.sh install` 會拒絕；`status` 可查看計時器狀態），要等到執行中的映像帶有應用的「維護保持」介面、並由負責人決定開啟。`scripts/backup-scheduled.sh` 已照這個前提寫好：先確認服務在執行、映像與本目錄相符（比對映像 ID）、每個 bot 的任務都閒置且沒有在等隊友（`--check-only` 到此為止）；再於容器內以 127.0.0.1 向應用要求維護保持（`POST /api/workspace-backup/hold`，300 秒）。保持期間應用拒絕新工作並暫停排程，健康檢查照常回應。取得保持之後才執行 `backup.sh`（停止服務、備份、啟動），最後 `restore.sh --verify-only` 驗證。應用說忙（有工作進行中，或已有人持有）時結束碼 75（略過，不算失敗），但連續第三次就改以結束碼 1 結束，讓人知道已經好幾天沒有備份；映像沒有這個介面（HTTP 404，目前所有已發佈的映像都是）、回應不明或被拒絕時結束碼 1，**不停止服務**。草稿規劃每天台北時間 01:20 嘗試。失敗通知的程式與 systemd 單元已提供，但正式寄件設定、通知單元安裝和實際收信驗收尚未完成；異地備份也尚未接上排程。主機關機期間的排程不補跑，忙碌而略過的當天也不重試。流程、各種回應的處理與限制見 [維護保持與排程冷備份](docs/scheduled-backup-hold.md)。
+
+排程備份的保留策略目前僅供預覽，尚未自動執行。設計上只在新備份驗證通過後，清理 `scheduled/` 中超過 7 天且不是最近 7 份的完整備份；清理前逐檔檢查 SHA-256。損壞、額外檔案、符號連結和非標準名稱不列入預覽；手動備份與還原前備份不受影響。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽。**`--apply` 目前被程式阻擋**：隔離實驗確認選取後若有程序替換同名目錄，可能刪除未核驗的目錄；詳見 [清理競態核對](docs/validation/retention-concurrent-replacement-20261206.md)。修復與並行情境驗證完成前，只能預覽。
+
+維護保持只存在應用記憶體，不寫磁碟：到期（300 秒）、釋放或應用重啟都會結束。作業失敗時會釋放保持並確認服務已啟動；`backup.sh` 在保持可能已到期時會拒絕停止服務（`WTB_HOLD_STOP_DEADLINE`），不會冒險切斷剛進來的工作。作業被 SIGKILL（例如記憶體不足被系統終止）時無法善後：保持最多撐 300 秒後自行解除，停掉的服務由 systemd 單元再啟動；手動執行腳本時則要自己 `systemctl --user start woowtechbot.service`。這個流程已用真實的 Podman 與 systemd 配上應用替身跑過（`tests/scheduled-backup.sh`），也對從原始碼執行的真實應用伺服器驗證過；含此介面的真實映像（未發布的測試建置）也在拋棄式主機上以 `install.sh` 安裝後完整跑過一次，包含還原與途中被終止。大容量的資料卷還沒有試過。計時器使用安裝時的程式庫路徑，請勿刪除該工作目錄；工作目錄版本與正在執行的映像不同時不會備份，並以結束碼 1 結束（會寄失敗通知），升級後應同步更新並確認排程狀態。
+
+應用內的工作區備份原本就有維護鎖；維護保持介面讓外部作業在服務停止前持有同一把鎖。`podman run --rm --network=none -i --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) --input-type=module < tests/maintenance-gate.mjs` 可在隔離容器測底層鎖的忙碌、拒絕新工作、釋放與失敗復原行為；這測的是底層鎖，不驗證維護保持介面或應用所有入口。
+
+控制通道實驗可用 `podman run --rm --network=none --user 0 --mount type=bind,src="$PWD/tests/maintenance-private-socket.cjs",dst=/tmp/maintenance-private-socket.cjs,ro=true --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) /tmp/maintenance-private-socket.cjs` 執行。它在拋棄式容器驗證私人 Unix socket 拒絕非管理程序、忙碌時拒絕鎖定，以及控制連線斷開後鎖仍保持。這是另一種做法的實驗（若不接受以 loopback 取得保持），尚未連接應用或排程；實際應用背景事件也需要排空，不能只依靠目前的鎖。
+
+現有失敗通知程式使用一般 SMTP 寄信，不能使用只接受登入驗證碼的代寄端點。若要沿用 PaaS 使用的公司郵件系統，仍須先取得可供本主機使用的一般郵件介面與相應權限；現有程式尚未接上 PaaS 內部的寄信服務，詳見 [PaaS 郵件接入狀態](docs/backup-email-paas.md)。
+
+取得可用的 SMTP 設定後，複製 `config/backup-notify.ini.example` 到 `~/.config/woowtechbot/backup-notify.ini`，設成 0600 並填入資料；`security` 只接受 `starttls` 或 `tls`。SMTP 密碼另存為 `~/.config/woowtechbot/backup-smtp-password`，檔案須屬於執行使用者且為 0600，不要放在設定檔或命令列。可在主機終端以 `systemd-ask-password` 交互輸入並用 `umask 077` 建檔。設定完成後用 `bash scripts/backup-email-test.sh` 寄出明確標示的測試信，並由收件人確認；測試成功只代表 SMTP 伺服器接受，不能單憑程式輸出認定已送達。正式排程未啟用前，不會自動發出備份失敗信。
+
 一般備份不包含 Podman 密鑰，適合同一台主機還原，既有密鑰會保留。如果要帶到另一台主機、連公司代寄信和通道密鑰也一起還原，先用 `age-keygen -o 私鑰檔` 建立密鑰組，妥善保管私鑰，然後用 `age-keygen -y 私鑰檔` 取得公鑰：
 
 ```bash
@@ -268,6 +282,8 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 ```
 
 私鑰要另外保存；遺失後無法解開加密備份。密鑰內容透過管線加密，備份目錄不會出現密鑰明文。若不選 `--with-secrets`，還原時保留目前主機上的密鑰。搬到另一台主機時，先取得與備份相同的 HA 映像版本、執行 `scripts/install.sh --gh-auth` 安裝，再還原；外部 DNS 與 Cloudflare 路由需另外指向新主機。還原可接受同一個 HA 映像的不同 Podman 修訂版，不會自動跨 HA 映像版本還原。
+
+已加密的完整備份可在確定目的地及私鑰保管方式後，使用 `bash scripts/backup-offsite.sh 備份目錄 --identity 私鑰檔 --remote 遠端名稱:目的地` 上傳。指令拒絕明文備份，會驗證私鑰、備份格式、資料與密鑰；複製到全新目錄後再次下載逐檔比對，最後才建立 `OFFSITE-COMPLETE` 標記。失敗可能留下沒有標記的未完成目錄，不自動刪除；還原時只選有標記的目錄，下載備份檔後排除該標記，再執行 `restore.sh --verify-only`。遠端只有加密資料及未加密的備份中繼資料（包括版本和密鑰名稱），不會上傳私鑰。此流程尚未接上排程，也尚未對正式異地儲存實測。
 
 還原會先校驗，再停止 bot，另存一份 `pre-restore-<時間>/`，接著匯入資料、設定並重啟驗收。失敗會嘗試從這份舊資料自動回退；請保留它，直到確認服務與資料正常。`scripts/uninstall.sh --purge` 仍使用舊式的最後資料卷匯出，不包含 Podman 密鑰；要完整保存密鑰，請先做加密冷備份。
 
@@ -299,6 +315,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - `node --test tests/*.test.cjs`、`tests/dryrun.local.sh`：不需要映像，CI 每次都跑。
 - `tests/smoke.sh`：安裝後在主機上跑，檢查服務、開放的埠、設定與密鑰的權限、資源上限、網頁圖示、配對碼只能用一次、配對碼不進日誌。會產生並用掉一組配對碼，最後清乾淨。
 - `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式、Email 登入、llm-gw），不另外抄一份。可在後面指定 `toolchain`、`published`、`signin` 或 `llm-gw`，只跑其中一項。
+- `tests/scheduled-backup.sh`：用真實的 Podman、systemd 與本 repo 的單元檔跑每日備份作業，只有應用是替身：忙碌、沒有維護保持介面、映像不符、正常的一晚、途中被終止、計時器與失敗通知信。會用到 bot 的正式名稱，只能在拋棄式帳號執行（要設 `WTB_TEST_THROWAWAY_ACCOUNT=1`；帳號裡已有 bot 就拒絕）。
 - `tests/public.sh`：用本機的 TLS 替身試跑 `check-public.sh`，也確認它會擋下接錯的設定。
 - `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
 - `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰、匯入與校驗拒絕；不碰正式資料卷。CI 另測危險 tar 路徑的拒絕。

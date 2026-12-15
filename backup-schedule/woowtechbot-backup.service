@@ -1,0 +1,14 @@
+[Unit]
+Description=woowtechbot scheduled cold backup
+Documentation=https://github.com/WOOWTECH/Woow_podman_woowtechbot
+OnFailure=woowtechbot-backup-email.service
+
+[Service]
+Type=oneshot
+ExecStart=@REPO@/scripts/backup-scheduled.sh
+SuccessExitStatus=75
+# The job starts the bot again on every way out it gets to see. Being killed outright (out of memory, or a stop that
+# took too long) is not one of them, so systemd starts it then. It also does so for a job that was only asked to stop,
+# which systemd reports as a signal too. A job that ended by itself has already decided.
+ExecStopPost=/bin/sh -c 'case $$SERVICE_RESULT in signal|core-dump|oom-kill|timeout|watchdog) exec systemctl --user start woowtechbot.service ;; esac'
+TimeoutStartSec=30min
