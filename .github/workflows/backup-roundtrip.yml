@@ -1,0 +1,38 @@
+name: backup round trip
+# The cold backup and restore code against real rootless podman and real age, with synthetic data in a throwaway volume.
+# ubuntu-24.04 has the same podman as the hosts this package targets (4.9.3).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "config/**"
+      - "tests/backup-restore.sh"
+      - ".github/workflows/backup-roundtrip.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "config/**"
+      - "tests/backup-restore.sh"
+      - ".github/workflows/backup-roundtrip.yml"
+permissions:
+  contents: read
+jobs:
+  round-trip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install podman and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman age
+          podman --version
+          age --version
+      - name: Back up, encrypt, restore and compare
+        run: tests/backup-restore.sh
+      - name: Nothing is left behind
+        run: |
+          set -euo pipefail
+          test -z "$(podman volume ls -q)"
+          test -z "$(podman secret ls -q)"
