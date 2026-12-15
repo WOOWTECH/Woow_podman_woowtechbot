@@ -1,5 +1,7 @@
 # Podman 現況與剩餘驗收（2026-11-30）
 
+> 這是 2026-11-30 當時（`0.1.7-rc.27-1`）的紀錄，不是現況。正式主機已在 2026-12-06 升到 `0.1.7-rc.31-2`，見[部署紀錄](podman-rc31-2-deployed-20261206.json)；之後的改動見 [CHANGELOG](../../CHANGELOG.md)。
+
 本紀錄區分已完成的驗證與仍待確認的事項。查核時間為台灣時間 2026-11-30 早上；歷史驗收結果不代表現在的每一台裝置都重新測過。
 
 ## 正式站與備份
@@ -12,11 +14,9 @@
 - 備份後正式站 `tests/smoke.sh --no-pairing` 21/21、`scripts/check-public.sh` 20/20；`tests/runtime.sh` 的獨立容器測試通過，包含健康、Odoo MCP 假資料、未配對拒絕與偽造 Ingress 拒絕。
 - 定期、異地及含密鑰的加密備份、私鑰保管與還原演練方案見 `docs/backup-operations-plan.md`，尚未開啟排程或建立正式環境的加密備份。不可把已測過的合成密鑰等同正式環境的跨主機復原。
 
-## PaaS 與 HA 圖示
+## 圖示
 
 - HA rc.27 和 Podman rc.27-1 使用相同的去背網頁圖示。Podman 公開頁所指 SVG 的 SHA-256 為 `72a72a6a16cbc3f94492fcfa151b8186c3279b005b570d8eb823ab1ce38c256a`。
-- PaaS 的 `WOOWTECH/paas-odoo-ci` main 在 commit `64c37995` 包含 0019、0020 及去背圖示；原始碼的 SVG 與 Podman 的雜湊相同。這是原始碼合併證據，不是正式站部署證據。
-- 同日上午從 `openmausbot.woowtech.io` 的 HTML 看到未帶版本參數的圖示網址；以新的查詢參數及 `Cache-Control: no-cache` 取得的四個圖示仍為舊圖示。SVG 回應 `cf-cache-status: MISS`。這支持正式站或其來源仍提供舊素材的判斷，但無法只憑公開請求判定 PaaS 461 的部署版本或全部快取層；需要從 PaaS 管理端核對映像與部署狀態。
 
 ## 驗收狀態
 
@@ -29,4 +29,4 @@
 
 ## 文件與舊草稿
 
-`podman-remaining-native-acceptance-20261126.json` 是當時的歷史清單；應與後續的 POCO 紀錄對照，不能把較早的待驗狀態直接當成後來測試的結果。PR #13 的說明也保留 11 月 26 日時間點，當中 FCM 未部署等文字已被後續工作取代；保留其歷史意義，整合或關閉前應先核對內容。
+`podman-remaining-native-acceptance-20261126.json` 是當時的歷史清單；應與後續的 POCO 紀錄對照，不能把較早的待驗狀態直接當成後來測試的結果。PR #13 是 11 月 26 日的中間紀錄，其中「FCM 未部署」等文字已被後續紀錄取代。

@@ -1,10 +1,10 @@
 # woowtechbot for Podman
 
-本分支是 `0.1.7-rc.31-1` 的既有主機升級版，使用已核對的 HA rc.31 匯入映像；安裝前必須具備固定 image config ID。[交付與還原方式](docs/rc31-import.md) 說明來源、驗證及限制。目前不宣稱 rc.31 已發布到 GHCR，以下歷史驗收不代表這一版已完成正式驗收。
+目前版本是 `0.1.7-rc.31-2`，使用已核對的 HA rc.31 匯入映像；安裝前必須具備固定 image config ID。[交付與還原方式](docs/rc31-import.md) 說明來源、驗證及限制。rc.31 尚未發布到 GHCR；以下歷史驗收都是當時版本的紀錄，不代表這一版已重新驗過。
 
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
-> **狀態：核心與兩個對外網址已在實機上驗證；正式站目前為 rc.27-1。** Pixel Tablet 曾驗過手機 App 配對、聊天與附件；指定版本的 POCO 曾實收完成推播並點擊返回對話，不能因此推定最新版 App 的各種網路情境皆通過。測試模式 Email 曾完成登入；另一次正式寄信已收信但未完成驗碼，現在允許以信箱登入的名單為空。2026-11-30 已建立並驗證目前版本的本機冷備份，尚待目前版本正式資料的還原演練、其他手機及 Cockpit 管理頁逐項驗收。詳見[現況與剩餘驗收](docs/validation/podman-current-status-20261130.md)。HA 基底映像目前需要 GHCR 讀取權限；Podman 衍生映像尚未推送 registry。
+> **狀態：正式主機自 2026-12-06 起執行 `0.1.7-rc.31-2`（[部署紀錄](docs/validation/podman-rc31-2-deployed-20261206.json)），核心與兩個對外網址已在實機上驗證。** 較早版本驗過的項目：Pixel Tablet 的手機 App 配對、聊天、附件上下傳與背景通知（2026-11-24）；測試模式 Email 登入（2026-11-25）；冷備份與還原、真模型長回覆、POCO 手機的完成推播送達與點擊返回對話、正式模式的登入信寄達但沒有在時效內驗碼（2026-11-26）；正式資料匯入臨時資料卷並離線啟動（2026-11-30）。還沒驗的項目見[2026-11-30 的現況與剩餘驗收](docs/validation/podman-current-status-20261130.md)。Podman 衍生映像尚未推送 registry。
 
 2026-11-26 的 [HA／Podman 雙邊實測對照](docs/validation/podman-ha-parity-20261126.json) 記錄 Podman 30 輪真模型、公開附件與發布頁、配對碼與 QR 解碼，以及重啟和冷還原後的原 bot 回覆；也逐項標明仍需上游代寄服務、Cockpit 管理員瀏覽器或平板實體操作的驗收。
 
@@ -282,7 +282,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - 沒有 HA Supervisor 備份；改用本 repo 的冷備份與還原腳本（見上一節）。
 - 外掛程式目前要求一定要有 `ingress_origin`，Podman 會自動用 bot 自己的網址代入。
 - Chromium 的沙盒是關閉的，改靠容器隔離，和 HA、PaaS 相同。
-- 目前正式站執行本機 Podman 衍生映像 `0.1.7-rc.27-1`（2026-11-29 19:08 起；HA rc.27 底層本身就帶著去背的泡泡頭盔圖示），固定 HA rc.27 私人 GHCR amd64 manifest digest，保留原資料與真手機註冊；模型閘道關閉（`WTB_LLM_GW_ENABLED=false`，和 HA、PaaS 預設相同）。Podman 衍生映像尚未推送 registry。詳見 [rc.27-1 部署證據](docs/validation/podman-rc27-1-deployed-20261129.json)與 [rc.27-1 候選驗收](docs/validation/podman-rc27-1-candidate-20261129.json)；前一版見 [rc.26-2 部署證據](docs/validation/podman-rc26-2-deployed-20261129.json)。手機的真機驗收結果與剩下的項目見 [剩餘真機驗收清單](docs/validation/podman-remaining-native-acceptance-20261126.json)。
+- 目前正式站執行本機 Podman 衍生映像 `0.1.7-rc.31-2`（2026-12-06 20:14 起），底層是已核對的 HA rc.31 匯入映像，保留原資料與真手機註冊；模型閘道預設關閉（`WTB_LLM_GW_ENABLED=false`，和 HA、PaaS 預設相同）。Podman 衍生映像尚未推送 registry。詳見 [rc.31-2 部署紀錄](docs/validation/podman-rc31-2-deployed-20261206.json)；較早的版本見 [rc.27-1 部署證據](docs/validation/podman-rc27-1-deployed-20261129.json)與 [rc.26-2 部署證據](docs/validation/podman-rc26-2-deployed-20261129.json)。手機的真機驗收結果與剩下的項目見 [剩餘真機驗收清單](docs/validation/podman-remaining-native-acceptance-20261126.json)。
 - 手機 App 的圖示和打開畫面是 MausBot 的，那是 App 自帶的，這裡改不了；見「圖示」。
 - 上游 MausBot 的廣告（團隊方案、ModelGo、Boat 優惠等）和「公告」頁已拿掉，這是 PaaS 的修補 0016，HA 映像從 0.1.7-rc.20 起帶著。畫面上還有約一百處「MausBot」字樣，講的是手機 App、MausBot Cloud 和帳號等上游的東西，和 PaaS 一樣刻意保留。
 - HA rc.22 帶入 PaaS 修補 0017：頭像的十種通用輪廓、十種表情和黑白五官可切換；兩種編輯器不再列節慶款式，也不會自動裝扮。舊節慶 body ID 僅在畫面顯示通用機器人，原資料與上傳頭像保留。
