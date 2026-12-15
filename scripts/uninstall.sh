@@ -53,6 +53,9 @@ if ((purge)); then
   fi
 else
   ql_uninstall_units "$APP"
+  # The settings stay, but the Cockpit settings page must not offer them (and re-run install.sh from
+  # them) for an app that is no longer installed; install.sh records the checkout again.
+  if [[ ${QL_DRY_RUN:-0} != 1 ]]; then rm -f -- "$HOME/.config/$APP/package-dir"; fi
 fi
 
 if ((purge_images)); then

@@ -83,13 +83,14 @@ SCRIPT
 
   # The stand-in bot's files: this checkout (owned by botowner, like a real checkout of the bot's
   # account), node, the add-on modules and the options.
-  tar -C "$REPO" -cf - cockpit scripts/cockpit-page.sh tests/cockpit-lab image/rootfs/opt/woowtechbot-podman VERSION |
+  tar -C "$REPO" -cf - cockpit scripts/cockpit-page.sh scripts/lib/quadlet-lib.sh tests/cockpit-lab image/rootfs/opt/woowtechbot-podman VERSION |
     lab bash -c 'rm -rf /opt/wtb-lab/repo && install -d /opt/wtb-lab/repo && tar -C /opt/wtb-lab/repo -xf - &&
       chown -R botowner: /opt/wtb-lab/repo'
   tar -C "$ADDON" -cf - . | lab bash -c 'rm -rf /opt/wtb-lab/addon && install -d /opt/wtb-lab/addon && tar -C /opt/wtb-lab/addon -xf -'
   if ! lab test -x /opt/wtb-lab/node; then "${LP[@]}" cp "$NODE" "$NAME:/opt/wtb-lab/node"; fi
   printf '{"public_url":"%s","published_url":"","first_admin_email":""}\n' "$PUBLIC" |
     lab bash -c 'install -d /opt/wtb-lab/data && cat > /opt/wtb-lab/data/options.json && chmod -R a+rX /opt/wtb-lab'
+  as_bot bash -c 'install -d -m 700 ~/.config/woowtechbot && printf "WTB_FIRST_ADMIN_EMAIL=\nWTB_SIGNIN_RELAY_URL=\n" > ~/.config/woowtechbot/woowtechbot.env && chmod 600 ~/.config/woowtechbot/woowtechbot.env'
   if ! as_bot podman image exists "$BASE"; then
     log "loading $BASE for botowner"
     "${LP[@]}" save "$BASE" | as_bot podman load >/dev/null

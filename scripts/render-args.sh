@@ -2,15 +2,30 @@
 # scripts/render-args.sh: values computed from ~/.config/woowtechbot/woowtechbot.env. Sourced by
 # scripts/install.sh and tests/dryrun.sh, so CI renders exactly what a host gets.
 #
-# render_args <envfile>: QL_ENV is already loaded from <envfile>; sets RENDER_ARGS=(KEY=VALUE...) and
-# validates the values that are rendered straight from the env file.
+# render_args <envfile> [image-id]: QL_ENV is already loaded from <envfile>; sets RENDER_ARGS=(KEY=VALUE...)
+# and validates the values that are rendered straight from the env file. Without an image ID the unit
+# starts the version tag (CI and dry runs). With the 64-hex ID of the image that install.sh has verified
+# it starts exactly that image (Image=sha256:<id>), so a tag that is moved later cannot change it.
 #
-# Secret= lines are rendered for the optional credentials that exist as podman secrets on this
+# Secret= lines are rendered for the optional credentials that are set as podman secrets on this
 # host (mounted root-only: the bots run as the image's maus user and must not read them). The
 # test-only knob WTB_RENDER_ASSUME_SECRETS=all renders every line without asking podman, so CI can
 # check the syntax; on a host, a secret that does not exist would stop the container from starting.
+
+# wtb_secret_present <name>: the podman secret exists and holds a value someone set. The Cockpit
+# settings page (config/settings.json, scripts/lib/woow_app_settings.py) never deletes a credential:
+# clearing one replaces it with a random placeholder labelled io.woowtech.placeholder=true. That
+# counts as not set here, so neither a Secret= line, install.sh's settings check nor
+# scripts/secret.sh list takes it for a credential. Reads the label only, never the value.
+wtb_secret_present() {
+  local placeholder
+  placeholder=$(podman secret inspect --format '{{index .Spec.Labels "io.woowtech.placeholder"}}' "$1" 2>/dev/null) \
+    || return 1
+  [[ $placeholder != true ]]
+}
+
 render_args() {
-  local bind port pport prefix version image published secret lines=''
+  local bind port pport prefix version image published secret lines='' image_id=${2:-}
   bind=$(ql_env_get WOOW_WTB_BIND)
   ql_assert_match WOOW_WTB_BIND "$bind" 'all|[0-9]{1,3}(\.[0-9]{1,3}){3}'
   port=$(ql_env_get WOOW_WTB_PORT)
@@ -27,12 +42,16 @@ render_args() {
   if [[ $bind == all ]]; then prefix=''; else prefix="$bind:"; fi
   version=$(<"$REPO/VERSION")
   image=localhost/woowtechbot-podman:$version
+  if [[ -n $image_id ]]; then
+    [[ $image_id =~ ^[0-9a-f]{64}$ ]] || ql_die "render_args: the image ID to pin is not 64 lowercase hex characters"
+    image=sha256:$image_id
+  fi
   published=''
   [[ -z $(ql_env_get WTB_PUBLISHED_URL "") ]] || published="PublishPort=$prefix$pport:8081"
   for secret in woowtechbot-signin-relay-token woowtechbot-signin-access-client-secret \
     woowtechbot-apporo-odoo-mcp-url woowtechbot-woow-prod-odoo-mcp-url \
     woowtechbot-android-push-credential; do
-    if [[ $(ql_env_get WTB_RENDER_ASSUME_SECRETS "") == all ]] || podman secret exists "$secret" 2>/dev/null; then
+    if [[ $(ql_env_get WTB_RENDER_ASSUME_SECRETS "") == all ]] || wtb_secret_present "$secret"; then
       lines+="Secret=$secret,type=mount,uid=0,gid=0,mode=0400"$'\n'
     fi
   done

@@ -49,6 +49,7 @@
 
   function call(command, ...args) {
     return new Promise((resolve, reject) => {
+      const input = args[0] && typeof args[0] === "object" ? args.shift() : null;
       let output = "";
       const answer = (error, rest) => {
         let value = null;
@@ -61,6 +62,7 @@
         reject(failure);
       };
       const child = cockpit.spawn([HELPER, command, ...args], { superuser: "require", err: "message" });
+      if (input) child.input(JSON.stringify(input));
       const timeout = setTimeout(() => child.close("timeout"), 60000);
       child.stream(chunk => { output += chunk; });
       child.then(rest => { clearTimeout(timeout); answer(null, rest); },
@@ -298,6 +300,37 @@
     }
   }
 
+  async function loadMail() {
+    $("mail-load").disabled = true;
+    $("mail-save").disabled = true;
+    text("mail-message", "正在讀取設定…");
+    try {
+      const result = await call("mail-read");
+      $("mail-admin").value = result.firstAdminEmail;
+      $("mail-url").value = result.relayUrl;
+      $("mail-token").value = "";
+      text("mail-token-help", result.tokenConfigured ? "已設定權杖；留白會保留原本的權杖。" : "輸入本台 Podman 專用的登入信權杖。");
+      $("mail-form").hidden = false;
+      text("mail-message", "");
+    } catch (error) { text("mail-message", error.message); }
+    $("mail-save").disabled = false;
+    $("mail-load").disabled = false;
+  }
+
+  async function saveMail(event) {
+    event.preventDefault();
+    $("mail-save").disabled = true;
+    text("mail-message", "正在儲存設定…");
+    try {
+      await call("mail-save", { firstAdminEmail: $("mail-admin").value, relayUrl: $("mail-url").value, token: $("mail-token").value });
+      const hasToken = Boolean($("mail-token").value) || $("mail-token-help").textContent.startsWith("已設定權杖");
+      $("mail-token").value = "";
+      text("mail-token-help", hasToken ? "已設定權杖；留白會保留原本的權杖。" : "輸入本台 Podman 專用的登入信權杖。");
+      text("mail-message", "設定已儲存，服務尚未重啟。請在主機於適當時間執行 scripts/install.sh 套用。");
+    } catch (error) { text("mail-message", error.message); }
+    $("mail-save").disabled = false;
+  }
+
   if (!cockpit?.spawn) { say("請從 Cockpit 的選單開啟這一頁。"); return; }
   for (const kind of KINDS) {
     $(`${kind}-generate`).addEventListener("click", () => change(kind, "pair"));
@@ -311,9 +344,11 @@
   $("open-services").addEventListener("click", () => cockpit.jump("/woowtechservices"));
   $("signout-cancel").addEventListener("click", () => $("signout-dialog").close());
   $("signout-confirm").addEventListener("click", signOut);
+  $("mail-load").addEventListener("click", loadMail);
+  $("mail-form").addEventListener("submit", saveMail);
   const permission = cockpit.permission({ admin: true });
   permission.addEventListener("changed", () => {
-    if (permission.allowed === false) { page.denied = true; page.data = null; forget(); render(); } else if (permission.allowed) refresh();
+    if (permission.allowed === false) { page.denied = true; page.data = null; forget(); $("mail-token").value = ""; $("mail-form").hidden = true; render(); } else if (permission.allowed) refresh();
   });
   const shown = () => {
     clearTimeout(page.timer);

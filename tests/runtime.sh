@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/runtime.sh: the HA add-on's runtime verification (scripts/verify-image.sh in the add-on
 # repo), run on the Podman path. Not for CI: it needs the built image. It touches nothing of the
-# installed bot: a throwaway container without network, its own tmpfs /data, and fixture Odoo MCP
+# installed bot: a throwaway container without network, its own disposable /data, and fixture Odoo MCP
 # URLs given as root-only secret files the way podman mounts them.
 #
 #   tests/runtime.sh [image]     default: localhost/woowtechbot-podman:<VERSION>
@@ -19,7 +19,8 @@ podman image exists "$image" || ql_die "$image is not built (run scripts/install
 
 run=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/wtb-runtime.XXXXXX")
 name="woowtechbot-runtime-${run##*.}"
-cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; rm -rf "$run"; }
+volume="${name}-data"
+cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; podman volume rm "$volume" >/dev/null 2>&1 || :; rm -rf "$run"; }
 trap cleanup EXIT
 mkdir -m 700 "$run/secrets"
 # The same fixture hosts as the add-on's check; built from parts for the repo's credential scan.
@@ -28,8 +29,9 @@ fixture apun-mcp-odoo.woowtech.io a >"$run/secrets/woowtechbot-apporo-odoo-mcp-u
 fixture woowtech-mcp-odoo.woowtech.io b >"$run/secrets/woowtechbot-woow-prod-odoo-mcp-url"
 chmod 400 "$run/secrets"/*
 
+podman volume create "$volume" >/dev/null
 podman run -d --name "$name" --network none --cpus 2 --memory 3g --memory-swap 3g \
-  --mount type=tmpfs,destination=/data,tmpfs-mode=0755,tmpfs-size=512m \
+  --mount "type=volume,source=$volume,destination=/data" \
   --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
   --mount "type=bind,src=$run/secrets,dst=/run/secrets,readonly" \
   -e OMB_CONTROL_PLANE_URL= -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 \
@@ -94,4 +96,35 @@ if podman exec -u maus "$name" sh -c 'grep -rqs private_fixture_ /data /tmp 2>/d
   ql_die "a fixture MCP URL is readable by the bots' user under /data or /tmp"
 fi
 podman inspect --format 'runtime: state={{.State.Status}} oom={{.State.OOMKilled}}' "$name"
+podman exec -i "$name" node --input-type=module <<'NODE'
+import assert from 'node:assert/strict';
+for (const name of ['ha_apporo_odoo_ro', 'ha_woow_prod_odoo_ro']) {
+  const response = await fetch(`http://127.0.0.1:8799/api/mcp/servers/${name}`, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ enabled: false }),
+  });
+  assert(response.ok, `could not disable ${name}`);
+}
+NODE
+podman restart --time 30 "$name" >/dev/null
+podman exec -i "$name" node --input-type=module <<'NODE'
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+const base = 'http://127.0.0.1:8799';
+let healthy = false;
+for (let n = 0; n < 480; n++) {
+  try { healthy = (await fetch(base + '/api/health')).ok; } catch {}
+  if (healthy) break;
+  await sleep(250);
+}
+assert(healthy, 'server did not become healthy after restart');
+await sleep(2500);
+const { servers } = await (await fetch(base + '/api/mcp/servers')).json();
+for (const name of ['ha_apporo_odoo_ro', 'ha_woow_prod_odoo_ro']) {
+  const server = servers.find(item => item.name === name);
+  assert(server, `missing ${name} after restart`);
+  assert.equal(server.enabled, false, `${name} was re-enabled on restart`);
+}
+console.log(JSON.stringify({ restartHealthy: true, disabledMcpPreserved: true }));
+NODE
 ql_info "runtime checks passed"
