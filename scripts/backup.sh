@@ -60,10 +60,11 @@ restart_bot() {
   fi
 }
 # backup-scheduled.sh holds the application's maintenance gate for a limited time and passes the last second
-# at which the stop may begin. Later, work could be admitted after the hold ended and be cut by the stop.
+# (since boot) at which the stop may begin. Later, work could be admitted after the hold ended and be cut by the stop.
 if ((was_active)) && [[ -n ${WTB_HOLD_STOP_DEADLINE:-} ]]; then
   [[ $WTB_HOLD_STOP_DEADLINE =~ ^[0-9]{1,12}$ ]] || ql_die "WTB_HOLD_STOP_DEADLINE is not a time in seconds"
-  (($(date +%s) < 10#$WTB_HOLD_STOP_DEADLINE)) \
+  read -r uptime _ </proc/uptime
+  ((${uptime%%.*} < 10#$WTB_HOLD_STOP_DEADLINE)) \
     || ql_die "the application's maintenance hold would end before the service stops; nothing was stopped"
 fi
 ql_cleanup restart_bot restart_bot

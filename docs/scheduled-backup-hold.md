@@ -21,9 +21,10 @@ hold is running and the owner turns the schedule on. Deleting old backups stays 
    only in the application's memory.
 3. **The backup.** `scripts/backup.sh --dest <backups>/scheduled/backup-<time>` runs as before: it takes the same
    per-app lock (inherited from this script, see `ql_lock`), stops the service, exports the volume and settings,
-   starts the service and waits until it is healthy. New: this script passes `WTB_HOLD_STOP_DEADLINE`, the epoch
-   second at which the hold's time, less 60 s, runs out, and `backup.sh` refuses to stop the service after it
-   (`nothing was stopped`). Past that moment the application would accept work again, and the stop could cut it.
+   starts the service and waits until it is healthy. New: this script passes `WTB_HOLD_STOP_DEADLINE`, the
+   second (since boot, so setting the host's clock does not move it) at which the hold's time, counted from when it
+   was asked for, less 60 s, runs out, and `backup.sh` refuses to stop the service after it (`nothing was stopped`).
+   Past that moment the application would accept work again, and the stop could cut it.
 4. **The check.** `scripts/restore.sh <backup> --verify-only`.
 5. **Whatever happens.** On every way out, including SIGTERM/SIGINT/SIGHUP: a service that is not active is
    started again (for a `backup.sh` that was killed after it stopped the service), and the hold is released.
@@ -58,8 +59,8 @@ SIGKILL, or the answer never arrived) ends by itself after its time and the appl
 * It does not survive a restart of the application, on purpose. After `backup.sh` restarts the service there is no
   hold, which is why releasing it afterwards answers 404.
 * A job killed with SIGKILL (for example by the kernel's out-of-memory killer) cannot clean up. The hold ends by
-  itself within 300 s; if the kill came after the stop, start the service by hand
-  (`systemctl --user start woowtechbot.service`).
+  itself within 300 s. When systemd runs the job, the unit's `ExecStopPost` starts the bot again after such a kill;
+  when the script was started by hand, do that yourself (`systemctl --user start woowtechbot.service`).
 * The lease id is the right to release the hold. It lives in this script's memory, travels on the standard input of
   `podman exec`, and is never in an argument, environment, URL, log line or status. Anything that can reach the
   loopback API (the bots' own shells included) can also take, and with the id release, a hold; that is not a new
@@ -70,8 +71,9 @@ SIGKILL, or the answer never arrived) ends by itself after its time and the appl
 * `python3 tests/test_scheduled_backup.py -v`: the real script with the real `quadlet-lib.sh` (lock and cleanup
   hooks), with doubles for `podman`, `systemctl` and the application's API: the order (hold, backup while held,
   release), each answer above, a failed backup, a failed check, a service left stopped, a SIGTERM during the backup,
-  that no lease id reaches an output, an argument or a log, that retention is never run, and that the real
-  `backup.sh` refuses to stop the service after the deadline.
+  that no lease id reaches an output, an argument or a log, that retention is never run, that the real
+  `backup.sh` refuses to stop the service after the deadline, and that the unit's `ExecStopPost` starts the bot for a
+  killed job only (its command is run with each `SERVICE_RESULT`; systemd itself is not).
 * The same script against a real application server started from source (isolated data directory, loopback port):
   hold taken and released, the server refusing new work and answering health while `backup.sh` ran, a busy
   server answering 409 (exit 75), and a server without the hold answering 404 (exit 1). This found that the idle

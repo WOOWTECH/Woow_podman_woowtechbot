@@ -8,6 +8,7 @@ and restore.sh are recorders, and systemctl keeps a service state in a file.
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -31,6 +32,11 @@ LOG_CALL = '''line="podman $*"; printf '%s\\n' "${line//$'\\n'/ }" >> "$TEST_ROO
 # `podman exec -i NAME node ARGS`: run node here, with the stand-in application where fetch would reach it
 RUN_IN_CONTAINER = '''shift; [[ $1 == -i ]] && shift; shift 2
 NODE_OPTIONS="--require=$TEST_ROOT/application.cjs" exec node "$@"'''
+
+
+def uptime():
+    """Seconds since boot, which is what the stop deadline counts in."""
+    return int(float(pathlib.Path('/proc/uptime').read_text().split()[0]))
 
 
 def write_command(directory, name, body):
@@ -187,9 +193,9 @@ exit "${VERIFY_EXIT:-0}"
         self.assertTrue((self.root / 'backups' / 'scheduled').is_dir())
 
     def test_backup_is_told_when_the_hold_will_have_ended(self):
-        before = int(time.time())
+        before = uptime()
         result = self.run_job(HOLD_BODY='{"held":true,"leaseId":"%s","ttlSeconds":100}' % LEASE)
-        after = int(time.time())
+        after = uptime()
         self.assertEqual(result.returncode, 0, result.stderr)
         deadline = int(self.read('deadline')[0])
         self.assertTrue(before + 100 - 60 <= deadline <= after + 100 - 60, (before, deadline, after))
@@ -303,6 +309,35 @@ touch "$TEST_ROOT/idle-seen"
         self.assertIn('nothing was stopped', result.stderr)
         self.assertNotIn('maintenance hold taken', result.stderr)
 
+    def test_waiting_for_the_answer_is_taken_off_the_hold(self):
+        write_command(self.bin, 'podman', LOG_CALL + '''
+[[ $1 == inspect ]] && { echo expected-image; exit 0; }
+if [[ -f $TEST_ROOT/idle-seen && ! -f $TEST_ROOT/asked ]]; then touch "$TEST_ROOT/asked"; sleep 3; fi
+touch "$TEST_ROOT/idle-seen"
+''' + RUN_IN_CONTAINER + '''
+''')
+        before = uptime()
+        result = self.run_job()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        took = (self.root / 'deadline').stat().st_mtime - (self.root / 'asked').stat().st_mtime
+        self.assertGreaterEqual(took, 3)
+        self.assertLessEqual(int(self.read('deadline')[0]), uptime() - 3 + 300 - 60)
+        self.assertGreaterEqual(int(self.read('deadline')[0]), before + 300 - 60)
+
+    def test_an_exec_that_never_returns_is_given_up_before_anything_is_stopped(self):
+        write_command(self.bin, 'podman', LOG_CALL + '''
+[[ $1 == inspect ]] && { echo expected-image; exit 0; }
+[[ -f $TEST_ROOT/idle-seen ]] && exec sleep 45
+touch "$TEST_ROOT/idle-seen"
+''' + RUN_IN_CONTAINER + '''
+''')
+        # The real timeout, with one second for the call that hangs
+        write_command(self.bin, 'timeout', '[[ -f $TEST_ROOT/idle-seen ]] && set -- 1 "${@:2}"; exec /usr/bin/timeout "$@"')
+        result = self.run_job()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('maintenance hold not taken (124); nothing was stopped', result.stderr)
+        self.assert_never_stopped(result)
+
     # What happens when the backup does not go through.
 
     def test_a_failed_backup_releases_the_hold(self):
@@ -377,6 +412,20 @@ touch "$TEST_ROOT/idle-seen"
         self.assertFalse((self.root / 'state' / 'woowtechbot' / 'lock.d').exists(), 'the lock was not given back')
 
     # The decisions that were already made before the hold existed.
+
+    def test_systemd_starts_the_bot_again_when_the_job_was_killed_outright(self):
+        unit = (SCRIPTS.parent / 'backup-schedule' / 'woowtechbot-backup.service').read_text()
+        after = re.findall(r'^ExecStopPost=(.+)$', unit, re.M)
+        self.assertEqual(len(after), 1)
+        command = [word.replace('$$', '$') for word in shlex.split(after[0])]
+        for result, started in {'signal': True, 'oom-kill': True, 'timeout': True, 'core-dump': True,
+                                'success': False, 'exit-code': False, 'resources': False, '': False}.items():
+            with self.subTest(result=result):
+                (self.root / 'control-calls').unlink(missing_ok=True)
+                done = subprocess.run(command, env={**self.env, 'SERVICE_RESULT': result}, timeout=20)
+                self.assertEqual(done.returncode, 0)
+                self.assertEqual(self.read('control-calls'),
+                                 ['systemctl --user start woowtechbot.service'] if started else [])
 
     def test_unknown_or_unreachable_fails_closed(self):
         for args in ({'BOTS_JSON': '{"bots":[{}]}'}, {'BOTS_JSON': '{}'},
@@ -471,7 +520,7 @@ exit 0
         return [c for c in self.read('control-calls') if ' stop ' in f' {c} ']
 
     def test_it_refuses_to_stop_after_the_hold_has_ended(self):
-        result = self.run_backup(WTB_HOLD_STOP_DEADLINE=str(int(time.time()) - 1))
+        result = self.run_backup(WTB_HOLD_STOP_DEADLINE=str(uptime() - 1))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('maintenance hold would end before the service stops', result.stderr)
         self.assertIn('nothing was stopped', result.stderr)
@@ -487,11 +536,11 @@ exit 0
         for digits in ('0', '00'):
             with self.subTest(digits=digits):
                 (self.root / 'control-calls').unlink(missing_ok=True)
-                result = self.run_backup(WTB_HOLD_STOP_DEADLINE=digits + str(int(time.time()) + 120))
+                result = self.run_backup(WTB_HOLD_STOP_DEADLINE=digits + str(uptime() + 120))
                 self.assertEqual(self.stops(), ['systemctl --user stop woowtechbot.service'], result.stderr)
 
     def test_it_stops_the_service_while_the_hold_lasts(self):
-        result = self.run_backup(WTB_HOLD_STOP_DEADLINE=str(int(time.time()) + 120))
+        result = self.run_backup(WTB_HOLD_STOP_DEADLINE=str(uptime() + 120))
         self.assertEqual(self.stops(), ['systemctl --user stop woowtechbot.service'], result.stderr)
         self.assertNotIn('maintenance hold would end', result.stderr)
 
@@ -510,7 +559,7 @@ exit 0
         self.assertNotIn('maintenance hold', result.stderr)
 
     def test_a_service_that_is_not_running_needs_no_hold(self):
-        result = self.run_backup(SERVICE_EXIT='3', WTB_HOLD_STOP_DEADLINE=str(int(time.time()) - 1))
+        result = self.run_backup(SERVICE_EXIT='3', WTB_HOLD_STOP_DEADLINE=str(uptime() - 1))
         self.assertNotIn('maintenance hold would end', result.stderr)
         self.assertEqual(self.stops(), [])
 

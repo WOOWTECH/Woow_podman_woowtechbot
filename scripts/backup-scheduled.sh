@@ -115,6 +115,9 @@ ensure_service_up() {
 }
 ql_cleanup hold release_hold
 
+# The wait for the answer counts against the hold. Seconds since boot, as setting the host's clock moves neither
+# them nor the application's timer.
+read -r asked_at _ </proc/uptime
 set +e
 answer=$(timeout 30 podman exec -i woowtechbot node --input-type=module -e "$HOLD_TAKE_JS" -- "$HOLD_SECONDS" </dev/null)
 state=$?
@@ -133,7 +136,7 @@ if [[ ! $hold_id =~ ^[A-Za-z0-9-]{8,128}$ || ! $granted =~ ^[0-9]{1,4}$ ]]; then
   exit 1
 fi
 ql_info "maintenance hold taken for $granted s"
-deadline=$(($(date +%s) + granted - HOLD_MARGIN))
+deadline=$((${asked_at%%.*} + granted - HOLD_MARGIN))
 
 # ql_lock is inherited by the child scripts. backup.sh prints only the backup path on stdout; it stops the
 # service, copies, starts it and waits until it is healthy, and refuses to stop it after the deadline.
