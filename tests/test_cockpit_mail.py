@@ -273,6 +273,21 @@ class RealPodmanMailSettingsTest(unittest.TestCase):
             payload['relayUrl'] = 'http://invalid.example/'
             self.assertNotEqual(call('save', payload).returncode, 0)
             self.assertEqual(config.read_text(), original)
+            # Clearing the token on the settings page leaves a labelled secret: not a token, until a real one replaces it.
+            cleared = subprocess.run(['podman', 'secret', 'create', '--replace', '--label', 'io.woowtech.placeholder=true',
+                                      mail.TOKEN, '-'], input=b'random data', env=environment, capture_output=True, timeout=45)
+            self.assertEqual(cleared.returncode, 0, cleared.stderr.decode())
+            self.assertFalse(json.loads(call('read').stdout)['tokenConfigured'])
+            pending.unlink()
+            payload['relayUrl'] = 'https://mail.example/api/woowtechbot/signin-mail'
+            refused = call('save', payload)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn('必須一起設定', json.loads(refused.stdout)['error'])
+            self.assertFalse(pending.exists(), 'refused before anything is marked for a restart')
+            self.assertEqual(config.read_text(), original)
+            payload['token'] = TOKEN
+            self.assertEqual(call('save', payload).returncode, 0)
+            self.assertTrue(json.loads(call('read').stdout)['tokenConfigured'], 'the replacement has no placeholder label')
 
 
 if __name__ == '__main__':

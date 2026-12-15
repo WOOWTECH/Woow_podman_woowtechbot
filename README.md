@@ -301,7 +301,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式、Email 登入、llm-gw），不另外抄一份。可在後面指定 `toolchain`、`published`、`signin` 或 `llm-gw`，只跑其中一項。
 - `tests/public.sh`：用本機的 TLS 替身試跑 `check-public.sh`，也確認它會擋下接錯的設定。
 - `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
-- `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰與佔位密鑰（加密備份只帶真的那個）、匯入與校驗拒絕；不碰正式資料卷。CI 另測危險 tar 路徑的拒絕。
+- `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰與佔位密鑰（加密備份只帶真的那個）、匯入與校驗拒絕；不碰正式資料卷。CI 用真的 rootless podman 與 age 跑它，並用一個獨立的 secret 儲存區跑 Cockpit 管理頁的登入信設定；另測危險 tar 路徑的拒絕。
 - `python3 tests/test_placeholder_secrets.py`：用假的 podman 與 age（不需要容器和 age）測試佔位 secret 不進加密備份、真的密鑰一個都不少且內容不變、podman 回報失敗時備份停下來、還原後不會出現佔位 secret，以及 `scripts/cockpit-page.sh status` 對登入信元件的比對；CI 的 app-settings 工作會跑。Cockpit 管理頁登入信設定的同類測試在 `tests/test_cockpit_mail.py`。
 
 ## 與其他版本對照
