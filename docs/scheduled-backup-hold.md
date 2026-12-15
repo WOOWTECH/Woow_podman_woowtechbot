@@ -91,9 +91,15 @@ SIGKILL, or the answer never arrived) ends by itself after its time and the appl
   server answering 409 (exit 75), and a server without the hold answering 404 (exit 1). This found that the idle
   look cannot rely on a top-level `busy`: the application sends it only for a bot that has already run a turn, so the
   first version of that look exited 1 as soon as one bot was new. It reads `bots[].tasks[].busy` now.
-* Not tested: the real image under this job (no published image has the hold yet; the application alone exits with
-  status 0 inside its shutdown budget when it is stopped under a hold, and records no interruption), and a full-size
-  volume.
+* The real image, once (2026-12-15, on a throwaway CI machine with podman 4.9.3 and systemd 255): an unpublished build
+  of the Home Assistant edition's amd64 image that has the hold, put in place of the pinned base image, installed with
+  `scripts/install.sh` (`tests/smoke.sh` passed), then this repo's units and scripts as they are. A bot that was
+  answering was left alone (exit 75) and its answer arrived. On the quiet night the application logged the hold, was
+  stopped while it lasted and was healthy again 3 seconds later (74 MB of data); every bot and message was still
+  there, and the databases in the copy passed their integrity check. `restore.sh` put that backup back, and the bot
+  ran again with everything after the job was killed during the copy. CI cannot repeat this until a published image
+  has the hold.
+* Not tested: a full-size volume.
 
 ## Trying it by hand, once an image has the hold
 

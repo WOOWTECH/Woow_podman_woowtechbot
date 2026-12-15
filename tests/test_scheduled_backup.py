@@ -27,7 +27,7 @@ ALLOWED = (SERVICE, 'systemctl --user show-environment', 'podman inspect --forma
            'podman image inspect --format {{.Id}} expected-image', 'podman exec -i woowtechbot node --input-type=module')
 # The container's image, as podman tells it for one started by its ID: the ID, and no tag anywhere.
 INSPECT = '''case $1 in
-  inspect) [[ $3 == '{{.Image}}' ]] || exit 2; printf '%s\\n' "${IMAGE:-$IMAGE_ID}"; exit 0 ;;
+  inspect) [[ $3 == '{{.Image}}' && -z ${NO_CONTAINER:-} ]] || exit 125; printf '%s\\n' "${IMAGE:-$IMAGE_ID}"; exit 0 ;;
   image) [[ $2 == inspect && $5 == expected-image && -z ${NO_IMAGE:-} ]] || exit 125; printf '%s\\n' "$IMAGE_ID"; exit 0 ;;
 esac
 '''
@@ -468,6 +468,13 @@ touch "$TEST_ROOT/idle-seen"
                 self.assert_never_stopped(result)
         self.assertEqual(self.skips(), [])
 
+    def test_a_bot_that_cannot_be_inspected_fails_and_is_not_a_skip(self):
+        result = self.run_job(NO_CONTAINER='1')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('cannot inspect the running bot', result.stderr)
+        self.assertEqual((self.http_calls(), self.skips()), ([], []))
+        self.assert_never_stopped(result)
+
     def test_the_same_image_is_recognised_with_or_without_the_digest_prefix(self):
         result = self.run_job('--check-only', IMAGE='sha256:' + IMAGE_ID)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -547,7 +554,7 @@ class StopGuard(Harness):
         repo = self.root / 'repo'
         (repo / 'scripts' / 'lib').mkdir(parents=True)
         (repo / 'config').mkdir()
-        for name in ('backup.sh', 'backup-lib.sh', 'common.sh'):
+        for name in ('backup.sh', 'backup-lib.sh', 'common.sh', 'render-args.sh'):
             shutil.copyfile(SCRIPTS / name, repo / 'scripts' / name)
         shutil.copyfile(SCRIPTS / 'lib' / 'quadlet-lib.sh', repo / 'scripts' / 'lib' / 'quadlet-lib.sh')
         shutil.copyfile(SCRIPTS.parent / 'VERSION', repo / 'VERSION')

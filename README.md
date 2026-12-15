@@ -263,7 +263,7 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 排程備份的保留策略目前僅供預覽，尚未自動執行。設計上只在新備份驗證通過後，清理 `scheduled/` 中超過 7 天且不是最近 7 份的完整備份；清理前逐檔檢查 SHA-256。損壞、額外檔案、符號連結和非標準名稱不列入預覽；手動備份與還原前備份不受影響。`python3 scripts/backup-retention.py <備份目錄>/scheduled` 可預覽。**`--apply` 目前被程式阻擋**：隔離實驗確認選取後若有程序替換同名目錄，可能刪除未核驗的目錄；詳見 [清理競態核對](docs/validation/retention-concurrent-replacement-20261206.md)。修復與並行情境驗證完成前，只能預覽。
 
-維護保持只存在應用記憶體，不寫磁碟：到期（300 秒）、釋放或應用重啟都會結束。作業失敗時會釋放保持並確認服務已啟動；`backup.sh` 在保持可能已到期時會拒絕停止服務（`WTB_HOLD_STOP_DEADLINE`），不會冒險切斷剛進來的工作。作業被 SIGKILL（例如記憶體不足被系統終止）時無法善後：保持最多撐 300 秒後自行解除，停掉的服務由 systemd 單元再啟動；手動執行腳本時則要自己 `systemctl --user start woowtechbot.service`。這個流程已用真實的 Podman 與 systemd 配上應用替身跑過（`tests/scheduled-backup.sh`），也對從原始碼執行的真實應用伺服器驗證過；兩者合在一起、也就是含此介面的真實映像，還沒有跑過。計時器使用安裝時的程式庫路徑，請勿刪除該工作目錄；工作目錄版本與正在執行的映像不同時不會備份，並以結束碼 1 結束（會寄失敗通知），升級後應同步更新並確認排程狀態。
+維護保持只存在應用記憶體，不寫磁碟：到期（300 秒）、釋放或應用重啟都會結束。作業失敗時會釋放保持並確認服務已啟動；`backup.sh` 在保持可能已到期時會拒絕停止服務（`WTB_HOLD_STOP_DEADLINE`），不會冒險切斷剛進來的工作。作業被 SIGKILL（例如記憶體不足被系統終止）時無法善後：保持最多撐 300 秒後自行解除，停掉的服務由 systemd 單元再啟動；手動執行腳本時則要自己 `systemctl --user start woowtechbot.service`。這個流程已用真實的 Podman 與 systemd 配上應用替身跑過（`tests/scheduled-backup.sh`），也對從原始碼執行的真實應用伺服器驗證過；含此介面的真實映像（未發布的測試建置）也在拋棄式主機上以 `install.sh` 安裝後完整跑過一次，包含還原與途中被終止。大容量的資料卷還沒有試過。計時器使用安裝時的程式庫路徑，請勿刪除該工作目錄；工作目錄版本與正在執行的映像不同時不會備份，並以結束碼 1 結束（會寄失敗通知），升級後應同步更新並確認排程狀態。
 
 應用內的工作區備份原本就有維護鎖；維護保持介面讓外部作業在服務停止前持有同一把鎖。`podman run --rm --network=none -i --entrypoint node localhost/woowtechbot-podman:$(cat VERSION) --input-type=module < tests/maintenance-gate.mjs` 可在隔離容器測底層鎖的忙碌、拒絕新工作、釋放與失敗復原行為；這測的是底層鎖，不驗證維護保持介面或應用所有入口。
 
@@ -315,10 +315,10 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - `node --test tests/*.test.cjs`、`tests/dryrun.local.sh`：不需要映像，CI 每次都跑。
 - `tests/smoke.sh`：安裝後在主機上跑，檢查服務、開放的埠、設定與密鑰的權限、資源上限、網頁圖示、配對碼只能用一次、配對碼不進日誌。會產生並用掉一組配對碼，最後清乾淨。
 - `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式、Email 登入、llm-gw），不另外抄一份。可在後面指定 `toolchain`、`published`、`signin` 或 `llm-gw`，只跑其中一項。
+- `tests/scheduled-backup.sh`：用真實的 Podman、systemd 與本 repo 的單元檔跑每日備份作業，只有應用是替身：忙碌、沒有維護保持介面、映像不符、正常的一晚、途中被終止、計時器與失敗通知信。會用到 bot 的正式名稱，只能在拋棄式帳號執行（要設 `WTB_TEST_THROWAWAY_ACCOUNT=1`；帳號裡已有 bot 就拒絕）。
 - `tests/public.sh`：用本機的 TLS 替身試跑 `check-public.sh`，也確認它會擋下接錯的設定。
 - `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
 - `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰、匯入與校驗拒絕；不碰正式資料卷。CI 另測危險 tar 路徑的拒絕。
-- `tests/scheduled-backup.sh`：用真實的 Podman、systemd 與本 repo 的單元檔跑每日備份作業，只有應用是替身：忙碌、沒有維護保持介面、映像不符、正常的一晚、途中被終止、計時器與失敗通知信。會用到 bot 的正式名稱，只能在拋棄式帳號執行（要設 `WTB_TEST_THROWAWAY_ACCOUNT=1`；帳號裡已有 bot 就拒絕）。
 
 ## 與其他版本對照
 

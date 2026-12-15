@@ -3,33 +3,6 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
-## Unreleased: scheduled cold backup holds the application's maintenance gate (VERSION unchanged)
-
-- `scripts/backup-scheduled.sh` is written to run again, but only against an image whose application has the
-  maintenance hold (`POST /api/workspace-backup/hold`). After its checks it asks for the hold (300 s) through
-  `podman exec` on the loopback API, runs `backup.sh` while the application refuses new work, verifies the backup,
-  and on every way out releases the hold and starts the service if it is not running. A busy application (409)
-  is a skip, exit 75; an image without the hold (404), an unreadable answer or any refusal exits 1 and nothing is
-  stopped. No image has the hold yet, so today this job refuses; see `docs/scheduled-backup-hold.md`.
-- `scripts/backup.sh` refuses to stop the service after the time in `WTB_HOLD_STOP_DEADLINE` (only the scheduled
-  job sets it, in seconds since boot), so a slow free-space check cannot let the hold run out before the stop. Manual
-  backups are unchanged.
-- `backup-schedule/woowtechbot-backup.service` starts the bot again when the job was killed outright (out of memory,
-  or a stop that took too long) after it had stopped the service.
-- The scheduled job compares the running image with this checkout's by ID. It compared names, but `install.sh` starts
-  the image by its ID and podman then shows no tag for it, so on an installed host the job would have skipped every day,
-  as a success and without a mail. Another image than this checkout's is now a failure (exit 1), not a skip.
-- The third skip in a row for a busy bot or application is a failure (exit 1), so that a bot that is busy at 01:20
-  every day does not go without backups unnoticed.
-- `tests/scheduled-backup.sh` runs the job with real podman and systemd and a stand-in for the application; CI runs it
-  when the backup, its units or the scripts change.
-- The scheduled job's idle check required a top-level `busy` on every bot, but the application sends it only for a
-  bot that has already run a turn, so a fresh or newly created bot made the check exit 1 on every run. It now reads
-  `bots[].tasks[].busy` (always there) and `bots[].waitingForTeammates`, still honours a top-level `busy` when one
-  is present, and an answer of any other shape still exits 1.
-- Unchanged: `scripts/backup-schedule-install.sh install` still refuses, and the job never deletes backups
-  (`backup-retention.py --apply` is still refused). Nothing in the image changes, so VERSION and the image tag stay.
-
 ## Unreleased: Cockpit settings page (VERSION unchanged)
 
 - Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.
@@ -52,6 +25,34 @@ the revision of this repo's packaging on it.
   credential: it never deletes one) counts as unset: no `Secret=` line, not mounted for the settings check,
   `scripts/secret.sh list` shows it as unset.
 - Nothing in the image changes, so VERSION and the image tag stay as they are.
+
+## Unreleased: scheduled cold backup holds the application's maintenance gate (VERSION unchanged)
+
+- `scripts/backup-scheduled.sh` is written to run again, but only against an image whose application has the
+  maintenance hold (`POST /api/workspace-backup/hold`). After its checks it asks for the hold (300 s) through
+  `podman exec` on the loopback API, runs `backup.sh` while the application refuses new work, verifies the backup,
+  and on every way out releases the hold and starts the service if it is not running. A busy application (409)
+  is a skip, exit 75; an image without the hold (404), an unreadable answer or any refusal exits 1 and nothing is
+  stopped. No published image has the hold yet, so today this job refuses; see `docs/scheduled-backup-hold.md`.
+- `scripts/backup.sh` refuses to stop the service after the time in `WTB_HOLD_STOP_DEADLINE` (only the scheduled
+  job sets it, in seconds since boot), so a slow free-space check cannot let the hold run out before the stop. Manual
+  backups are unchanged.
+- `backup-schedule/woowtechbot-backup.service` starts the bot again when the job was killed outright (out of memory,
+  or a stop that took too long) after it had stopped the service.
+- The scheduled job compares the running image with this checkout's by ID. It compared names, but `install.sh` starts
+  the image by its ID and podman then shows no tag for it, so on an installed host the job would have skipped every day,
+  as a success and without a mail. Another image than this checkout's is now a failure (exit 1), not a skip.
+- The third skip in a row for a busy bot or application is a failure (exit 1), so that a bot that is busy at 01:20
+  every day does not go without backups unnoticed.
+- `tests/scheduled-backup.sh` runs the job with real podman and systemd and a stand-in for the application; CI runs it
+  when the backup, its units or the scripts change. An unpublished image with the hold went through the job once on a
+  throwaway machine, with a restore and a job killed during the copy.
+- The scheduled job's idle check required a top-level `busy` on every bot, but the application sends it only for a
+  bot that has already run a turn, so a fresh or newly created bot made the check exit 1 on every run. It now reads
+  `bots[].tasks[].busy` (always there) and `bots[].waitingForTeammates`, still honours a top-level `busy` when one
+  is present, and an answer of any other shape still exits 1.
+- Unchanged: `scripts/backup-schedule-install.sh install` still refuses, and the job never deletes backups
+  (`backup-retention.py --apply` is still refused). Nothing in the image changes, so VERSION and the image tag stay.
 
 ## 0.1.7-rc.27-2
 
