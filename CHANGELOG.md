@@ -37,8 +37,8 @@ the revision of this repo's packaging on it.
 - `scripts/backup.sh` refuses to stop the service after the time in `WTB_HOLD_STOP_DEADLINE` (only the scheduled
   job sets it, in seconds since boot), so a slow free-space check cannot let the hold run out before the stop. Manual
   backups are unchanged.
-- `backup-schedule/woowtechbot-backup.service` starts the bot again when the job was killed outright (out of memory,
-  or a stop that took too long) after it had stopped the service.
+- `backup-schedule/woowtechbot-backup.service` starts the bot again when a signal, a lack of memory or the time limit
+  ended the job, which covers a job killed after it had stopped the service.
 - The scheduled job compares the running image with this checkout's by ID. It compared names, but `install.sh` starts
   the image by its ID and podman then shows no tag for it, so on an installed host the job would have skipped every day,
   as a success and without a mail. Another image than this checkout's is now a failure (exit 1), not a skip.

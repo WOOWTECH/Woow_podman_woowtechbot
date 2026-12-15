@@ -65,6 +65,9 @@ SIGKILL, or the answer never arrived) ends by itself after its time and the appl
 * A job killed with SIGKILL (for example by the kernel's out-of-memory killer) cannot clean up. The hold ends by
   itself within 300 s. When systemd runs the job, the unit's `ExecStopPost` starts the bot again after such a kill;
   when the script was started by hand, do that yourself (`systemctl --user start woowtechbot.service`).
+* The unit starts the bot after any job that a signal or the time limit ended, also one you stopped yourself
+  (`systemctl --user stop woowtechbot-backup.service`). It cannot tell whether somebody stopped the bot on purpose
+  while that job ran; stop the bot again if so.
 * The lease id is the right to release the hold. It lives in this script's memory, travels on the standard input of
   `podman exec`, and is never in an argument, environment, URL, log line or status. Anything that can reach the
   loopback API (the bots' own shells included) can also take, and with the id release, a hold; that is not a new
@@ -76,8 +79,8 @@ SIGKILL, or the answer never arrived) ends by itself after its time and the appl
   hooks), with doubles for `podman`, `systemctl` and the application's API: the order (hold, backup while held,
   release), each answer above, a failed backup, a failed check, a service left stopped, a SIGTERM during the backup,
   that no lease id reaches an output, an argument or a log, that retention is never run, that the real
-  `backup.sh` refuses to stop the service after the deadline, and that the unit's `ExecStopPost` starts the bot for a
-  killed job only (its command is run with each `SERVICE_RESULT`).
+  `backup.sh` refuses to stop the service after the deadline, and that the unit's `ExecStopPost` starts the bot only for
+  a job that a signal, a lack of memory or a time limit ended (its command is run with each `SERVICE_RESULT`).
 * `tests/scheduled-backup.sh` (CI: `scheduled-backup.yml`): the job with real rootless podman 4.9.3 and real systemd
   255, with this repo's units, scripts, lock and failure mail, installed the way `install.sh` does it. Only the application
   is a stand-in. Nothing is stopped when the bot works, when work arrives after the look, when the image has no hold or is
