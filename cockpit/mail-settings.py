@@ -11,7 +11,11 @@ import tempfile
 from urllib.parse import urlsplit
 
 ENV = Path.home() / '.config/woowtechbot/woowtechbot.env'
+PODMAN = '/usr/bin/podman'
 TOKEN = 'woowtechbot-signin-relay-token'
+# What the Cockpit settings page leaves when it clears a credential: it never deletes a podman secret, it replaces
+# the value with random data and labels it. scripts/render-args.sh (wtb_secret_present) counts that as not set.
+PLACEHOLDER_FORMAT = '{{index .Spec.Labels "io.woowtech.placeholder"}}'
 KEYS = {'firstAdminEmail': 'WTB_FIRST_ADMIN_EMAIL', 'relayUrl': 'WTB_SIGNIN_RELAY_URL'}
 TOKEN_RE = re.compile(r'(?:wtb1|wtbha1)\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}\Z')
 
@@ -20,12 +24,27 @@ class Invalid(Exception):
     pass
 
 
-def token_exists():
-    result = subprocess.run(['/usr/bin/podman', 'secret', 'exists', TOKEN], stdin=subprocess.DEVNULL,
+def token_state():
+    """'absent' (no such secret), 'placeholder' (left by clearing the token on the settings page) or 'set'.
+
+    The same rule as wtb_secret_present in scripts/render-args.sh: only the label is read, never the value. A
+    podman failure is an error, never "not set": saving as if the token were gone would replace a real one."""
+    result = subprocess.run([PODMAN, 'secret', 'exists', TOKEN], stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-    if result.returncode not in (0, 1):
+    if result.returncode == 1:
+        return 'absent'
+    if result.returncode != 0:
         raise Invalid('無法檢查登入信權杖，請稍後再試。')
-    return result.returncode == 0
+    label = subprocess.run([PODMAN, 'secret', 'inspect', '--format', PLACEHOLDER_FORMAT, TOKEN],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+    if label.returncode != 0:
+        raise Invalid('無法檢查登入信權杖，請稍後再試。')
+    return 'placeholder' if label.stdout.decode('utf-8', 'replace').strip() == 'true' else 'set'
+
+
+def token_set():
+    """True when a token someone set is stored; a placeholder is not one."""
+    return token_state() == 'set'
 
 
 def load():
@@ -45,7 +64,7 @@ def load():
 
 def read():
     _, values = load()
-    return {**{key: values[value] for key, value in KEYS.items()}, 'tokenConfigured': token_exists()}
+    return {**{key: values[value] for key, value in KEYS.items()}, 'tokenConfigured': token_set()}
 
 
 def validate(data, existing):
@@ -75,7 +94,8 @@ def validate(data, existing):
 
 def save(data):
     lines, _ = load()
-    existing = token_exists()
+    state = token_state()
+    existing = state == 'set'
     email, url, token = validate(data, existing)
     values = dict(zip(KEYS.values(), (email, url)))
     found = set()
@@ -91,7 +111,8 @@ def save(data):
     updated.extend(f'{key}={value}' for key, value in values.items() if key not in found)
     # Keep credentials out of the environment file and process arguments.
     if token:
-        command = ['/usr/bin/podman', 'secret', 'create'] + (['--replace'] if existing else []) + [TOKEN, '-']
+        # A placeholder is a secret too: replacing it also drops its label, so the new token counts as set.
+        command = [PODMAN, 'secret', 'create'] + (['--replace'] if state != 'absent' else []) + [TOKEN, '-']
         result = subprocess.run(command,
                                 input=token.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
         if result.returncode:
@@ -123,7 +144,7 @@ if __name__ == '__main__':
             data = json.loads(raw)
             if sys.argv[1] == 'validate':
                 load()
-                validate(data, token_exists())
+                validate(data, token_set())
                 result = {'valid': True}
             else:
                 result = save(data)

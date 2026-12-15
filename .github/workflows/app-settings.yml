@@ -24,3 +24,5 @@ jobs:
         run: python3 tests/test_app_settings.py -v
       - name: woowtechbot fields agree with entry.cjs; placeholder secrets count as unset; install.sh wiring
         run: python3 tests/test_settings_woowtechbot.py -v
+      - name: Placeholder secrets count as unset in the encrypted cold backup too (fake podman and age); Cockpit page status
+        run: python3 tests/test_placeholder_secrets.py -v

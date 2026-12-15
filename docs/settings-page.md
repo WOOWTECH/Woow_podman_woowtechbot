@@ -28,7 +28,9 @@ Cockpit「應用軟體」頁的「設定」分頁是通用表單：每個 Podman
 
 - 留空＝不變更。「清除」不會刪除 secret（Quadlet 的 `Secret=` 必須找得到），而是換成隨機的佔位值並加上標籤 `io.woowtech.placeholder=true`。
 - `scripts/render-args.sh` 的 `wtb_secret_present` 把佔位 secret 當成未設定：安裝程式不產生它的 `Secret=`、設定檢查不掛載它、`scripts/secret.sh list` 顯示 `unset`。`scripts/secret.sh set` 會照常換成真正的值。
-- 已知限制：套件自帶的 Cockpit 管理頁（`scripts/cockpit-page.sh` 安裝的「工具 → woowtechbot」）的登入信設定仍以「secret 是否存在」判斷權杖，清除後會顯示為已設定；加密冷備份也會照樣帶走佔位 secret。
+- 套件自帶的 Cockpit 管理頁（`scripts/cockpit-page.sh` 安裝的「工具 → woowtechbot」）的登入信設定用同一個規則：佔位 secret 顯示為尚未設定，不會被當成「留白＝保留原本權杖」要保留的東西，要填入新的權杖才能儲存代寄網址；填入新權杖會以 `--replace` 換掉佔位 secret（新的 secret 沒有佔位標籤）。判斷在 `cockpit/mail-settings.py` 的 `token_state()`：只讀標籤、不讀內容；podman 回答不出來時顯示錯誤，不當成「沒有權杖」。這個元件是安裝時複製到主機的，更新 checkout 後要再執行 `sudo scripts/cockpit-page.sh install`；`scripts/cockpit-page.sh status` 的「登入信元件」一行會說明主機上的複本是否和 repo 相同。
+- 加密冷備份（`scripts/backup.sh --age-recipient`，以及 `scripts/restore.sh` 還原前存的 `pre-restore-*` 副本）只帶有值的 secret：佔位 secret 不備份（備份清單 `secrets=` 與 `secrets/` 都不會有它），所以 `--with-secrets` 還原後不會冒出內容隨機的一般 secret。真的 secret 一個都不會漏；`podman` 回答不出某個 secret 是否有值時備份直接停下，不會略過它（略過的話，`--with-secrets` 還原會把它刪掉）。判斷用 `scripts/render-args.sh` 的 `wtb_secret_state`，和 `wtb_secret_present` 同一個標籤、同一個規則，只是分得出「未設定」和「podman 沒回答」。
+- 這項修正之前做的加密備份可能帶有佔位 secret；用 `--with-secrets` 還原後它是內容隨機、沒有標籤的一般 secret，會被當成已設定。請在設定頁再清除一次，或用 `scripts/secret.sh clear 名稱` 刪掉它。
 
 ## 不在設定頁的項目
 

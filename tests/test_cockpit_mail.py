@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import pwd
@@ -31,7 +32,7 @@ class MailSettingsTest(unittest.TestCase):
         self.payload = {'firstAdminEmail': 'admin@example.test',
                         'relayUrl': 'https://mail.example/api/woowtechbot/signin-mail', 'token': ''}
 
-    @patch.object(mail, 'token_exists', return_value=True)
+    @patch.object(mail, 'token_state', return_value='set')
     def test_read_and_save_preserve_existing_token_and_unrelated_settings(self, _):
         with patch.object(mail.subprocess, 'run') as run:
             self.assertEqual(mail.read()['tokenConfigured'], True)
@@ -44,7 +45,7 @@ class MailSettingsTest(unittest.TestCase):
         self.assertNotIn(TOKEN, content)
         self.assertEqual(mail.ENV.stat().st_mode & 0o777, 0o600)
 
-    @patch.object(mail, 'token_exists', return_value=False)
+    @patch.object(mail, 'token_state', return_value='absent')
     def test_new_secret_uses_stdin_and_never_enters_configuration(self, _):
         self.payload['token'] = TOKEN
         with patch.object(mail.subprocess, 'run') as run:
@@ -55,7 +56,7 @@ class MailSettingsTest(unittest.TestCase):
             self.assertEqual(kwargs['input'], TOKEN.encode())
         self.assertNotIn(TOKEN, mail.ENV.read_text())
 
-    @patch.object(mail, 'token_exists', return_value=False)
+    @patch.object(mail, 'token_state', return_value='absent')
     def test_rejects_bad_input_before_changing_files_or_secrets(self, _):
         cases = [
             {'firstAdminEmail': 'bad\nWTB_PUBLIC_URL=evil', 'relayUrl': self.payload['relayUrl'], 'token': TOKEN},
@@ -73,7 +74,7 @@ class MailSettingsTest(unittest.TestCase):
             run.assert_not_called()
         self.assertEqual(mail.ENV.read_text(), original)
 
-    @patch.object(mail, 'token_exists', return_value=True)
+    @patch.object(mail, 'token_state', return_value='set')
     def test_insecure_or_symlink_config_refused(self, _):
         mail.ENV.chmod(0o644)
         with self.assertRaises(mail.Invalid):
@@ -83,6 +84,142 @@ class MailSettingsTest(unittest.TestCase):
         mail.ENV.symlink_to(target)
         with self.assertRaises(OSError):
             mail.read()
+
+
+# A fake podman that keeps its secrets in $FAKE_STATE ({name: {"kind": "real"|"placeholder", "value": str}}), like the
+# podman the settings page and secret.sh talk to: create without --replace refuses an existing name, create with it
+# drops the old labels. $FAKE_FAIL (a comma list of exists, inspect, create) makes those calls fail with 125, the
+# way podman answers when its database is locked. Every call is appended to $FAKE_LOG.
+FAKE_PODMAN = """#!%(python)s
+import json, os, sys
+with open(os.environ['FAKE_LOG'], 'a') as log:
+    log.write(' '.join(sys.argv[1:]) + '\\n')
+fail = os.environ.get('FAKE_FAIL', '').split(',')
+state_file = os.environ['FAKE_STATE']
+state = json.load(open(state_file))
+args = sys.argv[1:]
+if args[:2] == ['secret', 'exists']:
+    if 'exists' in fail:
+        sys.exit(125)
+    sys.exit(0 if args[2] in state else 1)
+if args[:2] == ['secret', 'inspect']:
+    name = args[-1]
+    if 'inspect' in fail or name not in state or '--showsecret' in args:
+        sys.exit(125)
+    print('true' if state[name]['kind'] == 'placeholder' else '')
+    sys.exit(0)
+if args[:2] == ['secret', 'create']:
+    name = args[-2]
+    if 'create' in fail or (name in state and '--replace' not in args) or args[-1] != '-':
+        sys.exit(125)
+    state[name] = {'kind': 'real', 'value': sys.stdin.read()}
+    json.dump(state, open(state_file, 'w'))
+    sys.exit(0)
+sys.exit(125)
+"""
+
+
+class PlaceholderTokenTest(unittest.TestCase):
+    """The settings page never deletes a credential: clearing one leaves a placeholder (label
+    io.woowtech.placeholder=true). This page must count it as no token, like scripts/render-args.sh does."""
+
+    URL = 'https://mail.example/api/woowtechbot/signin-mail'
+
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix='wtb-mail-placeholder-'))
+        self.addCleanup(shutil.rmtree, self.temp, ignore_errors=True)
+        fake = self.temp / 'podman'
+        fake.write_text(FAKE_PODMAN % {'python': sys.executable}, encoding='utf-8')
+        fake.chmod(0o755)
+        self.state, self.log = self.temp / 'state.json', self.temp / 'podman.log'
+        self.log.touch()
+        for patcher in (patch.object(mail, 'PODMAN', str(fake)), patch.object(mail, 'ENV', self.temp / 'woowtechbot.env'),
+                        patch.dict(os.environ, {'FAKE_STATE': str(self.state), 'FAKE_LOG': str(self.log), 'FAKE_FAIL': ''})):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.env_text = '# keep\nWTB_PUBLIC_URL=https://bot.example\nWTB_FIRST_ADMIN_EMAIL=\nWTB_SIGNIN_RELAY_URL=\n'
+        mail.ENV.write_text(self.env_text)
+        mail.ENV.chmod(0o600)
+        self.secrets({})
+
+    def secrets(self, kind):
+        """Start with no secret (None), a real token or a placeholder."""
+        self.state.write_text(json.dumps({mail.TOKEN: {'kind': kind, 'value': 'old-' + kind}} if kind else {}))
+
+    def stored(self):
+        return json.loads(self.state.read_text()).get(mail.TOKEN)
+
+    def calls(self):
+        return self.log.read_text().splitlines()
+
+    def payload(self, token='', url=URL):
+        return {'firstAdminEmail': '', 'relayUrl': url, 'token': token}
+
+    def test_the_three_states(self):
+        for kinds, state, configured in ((None, 'absent', False), ('real', 'set', True), ('placeholder', 'placeholder', False)):
+            with self.subTest(state=state):
+                self.secrets(kinds)
+                self.assertEqual(mail.token_state(), state)
+                self.assertEqual(mail.token_set(), configured)
+                self.assertEqual(mail.read()['tokenConfigured'], configured)
+
+    def test_the_value_of_the_secret_is_never_read(self):
+        for kinds in (None, 'real', 'placeholder'):
+            self.secrets(kinds)
+            mail.read()
+        self.assertTrue(self.calls())
+        self.assertFalse([call for call in self.calls() if '--showsecret' in call or 'SecretData' in call])
+
+    def test_a_placeholder_is_not_a_token_to_keep(self):
+        # Before: "secret exists" made the page keep a token that is random data, so a relay URL was saved without a
+        # token and the bot's own check refused it at the next install.
+        self.secrets('placeholder')
+        with self.assertRaisesRegex(mail.Invalid, '必須一起設定'):
+            mail.save(self.payload())
+        self.assertEqual(mail.ENV.read_text(), self.env_text)
+        self.assertFalse([call for call in self.calls() if call.startswith('secret create')])
+        self.assertEqual(self.stored(), {'kind': 'placeholder', 'value': 'old-placeholder'})
+
+    def test_a_placeholder_can_be_replaced_by_a_new_token(self):
+        self.secrets('placeholder')
+        self.assertEqual(mail.save(self.payload(TOKEN)), {'saved': True})
+        self.assertEqual(self.stored(), {'kind': 'real', 'value': TOKEN}, 'the new secret has no placeholder label')
+        self.assertIn(f'secret create --replace {mail.TOKEN} -', self.calls())
+        self.assertEqual(mail.token_state(), 'set')
+        self.assertTrue(mail.read()['tokenConfigured'])
+        self.assertIn(f'WTB_SIGNIN_RELAY_URL={self.URL}\n', mail.ENV.read_text())
+        self.assertNotIn(TOKEN, mail.ENV.read_text())
+
+    def test_a_new_token_is_created_without_replace_and_a_real_one_is_kept(self):
+        self.assertEqual(mail.save(self.payload(TOKEN)), {'saved': True})
+        self.assertIn(f'secret create {mail.TOKEN} -', self.calls())
+        self.secrets('real')
+        before = len(self.calls())
+        self.assertEqual(mail.save(self.payload()), {'saved': True}, 'a blank token keeps the real one')
+        self.assertEqual(self.stored(), {'kind': 'real', 'value': 'old-real'})
+        self.assertFalse([call for call in self.calls()[before:] if call.startswith('secret create')])
+
+    def test_the_relay_url_can_be_cleared_while_only_a_placeholder_is_stored(self):
+        self.secrets('placeholder')
+        mail.ENV.write_text(self.env_text.replace('WTB_SIGNIN_RELAY_URL=', f'WTB_SIGNIN_RELAY_URL={self.URL}'))
+        mail.ENV.chmod(0o600)
+        self.assertEqual(mail.save(self.payload(url='')), {'saved': True})
+        self.assertIn('WTB_SIGNIN_RELAY_URL=\n', mail.ENV.read_text())
+
+    def test_a_podman_failure_is_not_taken_for_an_unset_token(self):
+        self.secrets('real')
+        original = mail.ENV.read_text()
+        for failing in ('exists', 'inspect'):
+            with self.subTest(failing=failing), patch.dict(os.environ, {'FAKE_FAIL': failing}):
+                with self.assertRaisesRegex(mail.Invalid, '無法檢查登入信權杖'):
+                    mail.read()
+                with self.assertRaisesRegex(mail.Invalid, '無法檢查登入信權杖'):
+                    mail.save(self.payload(TOKEN))
+        self.assertEqual(mail.ENV.read_text(), original)
+        self.assertEqual(self.stored(), {'kind': 'real', 'value': 'old-real'}, 'the real token was not replaced')
+        with patch.dict(os.environ, {'FAKE_FAIL': 'create'}), self.assertRaisesRegex(mail.Invalid, '無法儲存登入信權杖'):
+            mail.save(self.payload(TOKEN))
+        self.assertEqual(mail.ENV.read_text(), original, 'a failed secret leaves the settings file alone')
 
 
 @unittest.skipUnless(os.environ.get('WTB_TEST_REAL_PODMAN') == '1', 'requires isolated Podman storage')

@@ -123,11 +123,22 @@ wtb_empty_volume() {
 }
 
 wtb_export_secrets() {
-  local dir=$1 recipient=$2 s names=''
+  local dir=$1 recipient=$2 s names='' state
   [[ -n $recipient ]] || return 0
+  declare -F wtb_secret_state >/dev/null \
+    || ql_die "wtb_secret_state is not defined; source scripts/render-args.sh before backup-lib.sh"
   mkdir -m 700 -- "$dir/secrets"
   for s in "${WTB_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
-    podman secret exists "$s" || continue
+    # Only a secret that holds a value someone set is backed up. A placeholder (what the Cockpit
+    # settings page leaves when it clears a credential) is random data that must not come back as a
+    # credential. When podman cannot say, stop: a real secret left out would be removed again by
+    # restore.sh --with-secrets.
+    state=$(wtb_secret_state "$s") || ql_die "cannot tell whether the podman secret $s holds a value; the backup is incomplete"
+    case $state in
+      set) ;;
+      placeholder) ql_info "not backing up $s: it is a placeholder left by clearing the setting, not a credential"; continue ;;
+      *) continue ;;
+    esac
     # The JSON form preserves trailing newlines, which command substitution would strip.
     (umask 077; podman secret inspect --showsecret --format '{{json .SecretData}}' "$s" \
       | python3 -I -c 'import json,sys; sys.stdout.buffer.write(json.load(sys.stdin).encode())' \

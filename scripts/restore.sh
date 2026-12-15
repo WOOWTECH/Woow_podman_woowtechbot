@@ -11,6 +11,8 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=common.sh
 . "$REPO/scripts/common.sh"
+# shellcheck source=render-args.sh
+. "$REPO/scripts/render-args.sh"
 # shellcheck source=backup-lib.sh
 . "$REPO/scripts/backup-lib.sh"
 

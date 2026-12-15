@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Cold backup of the bot's volume and settings. The service is stopped for a consistent export.
 #   scripts/backup.sh [--dest NEW_DIR] [--age-recipient age1...]
-# With a recipient, the volume, settings and all existing Podman secrets are encrypted. Without
-# one, the private backup holds the volume and settings only; secrets stay in Podman on this host.
+# With a recipient, the volume, settings and the Podman secrets that hold a value are encrypted (a
+# placeholder left by clearing a setting on the Cockpit settings page is not a value and is left out).
+# Without one, the private backup holds the volume and settings only; secrets stay in Podman on this host.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -10,6 +11,8 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=common.sh
 . "$REPO/scripts/common.sh"
+# shellcheck source=render-args.sh
+. "$REPO/scripts/render-args.sh"
 # shellcheck source=backup-lib.sh
 . "$REPO/scripts/backup-lib.sh"
 
@@ -18,7 +21,7 @@ while (($#)); do
   case $1 in
     --dest) (($# >= 2)) || ql_die "--dest needs a new directory"; dest=$2; shift ;;
     --age-recipient) (($# >= 2)) || ql_die "--age-recipient needs a public key"; recipient=$2; shift ;;
-    -h | --help) sed -n '2,5p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,6p' "$0"; exit 0 ;;
     *) ql_die "unknown option $1" ;;
   esac
   shift
@@ -75,6 +78,6 @@ ql_info "cold backup complete: $dest"
 if [[ $WTB_B_MODE == plain ]]; then
   ql_warn "this backup holds model logins and sessions; protect the 0700 directory. Podman secrets were not copied"
 else
-  ql_info "volume, settings and the existing Podman secrets are encrypted for the age recipient"
+  ql_info "volume, settings and the Podman secrets that hold a value are encrypted for the age recipient"
 fi
 printf '%s\n' "$dest"

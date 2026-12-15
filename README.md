@@ -135,7 +135,7 @@ scripts/install.sh
 
 ## Email 驗證碼登入
 
-Cockpit 的 woowtechbot 管理頁提供「Email 登入設定」：可讀取、填寫首位管理員 email、公司登入信代寄網址及這台主機的專用權杖。已設定的權杖不會顯示，欄位留白會保留原值；儲存只更新設定並標記待套用，不會重啟服務或寄信。待目前工作完成後，在主機執行 `scripts/install.sh` 才會驗證設定並套用。首位管理員信箱只在首次沒有管理員時初始化，已存在的管理員與裝置不會因此改變。這是登入驗證碼設定，不是一般郵件或備份失敗通知。
+Cockpit 的 woowtechbot 管理頁提供「Email 登入設定」：可讀取、填寫首位管理員 email、公司登入信代寄網址及這台主機的專用權杖。已設定的權杖不會顯示，欄位留白會保留原值（Cockpit「應用軟體」設定頁清除權杖時留下的佔位 secret 不算已設定，這一頁會當成尚未設定，要重新填入權杖）；儲存只更新設定並標記待套用，不會重啟服務或寄信。待目前工作完成後，在主機執行 `scripts/install.sh` 才會驗證設定並套用。首位管理員信箱只在首次沒有管理員時初始化，已存在的管理員與裝置不會因此改變。這是登入驗證碼設定，不是一般郵件或備份失敗通知。
 
 信件由公司的代寄服務寄出，主機上不放 SMTP 密碼。每一台主機要有自己的代寄憑證，不沿用 HA 的。憑證由公司平台的系統管理員核發，需要提供：
 
@@ -267,7 +267,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --verify-only
 scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 ```
 
-私鑰要另外保存；遺失後無法解開加密備份。密鑰內容透過管線加密，備份目錄不會出現密鑰明文。若不選 `--with-secrets`，還原時保留目前主機上的密鑰。搬到另一台主機時，先取得與備份相同的 HA 映像版本、執行 `scripts/install.sh --gh-auth` 安裝，再還原；外部 DNS 與 Cloudflare 路由需另外指向新主機。還原可接受同一個 HA 映像的不同 Podman 修訂版，不會自動跨 HA 映像版本還原。
+私鑰要另外保存；遺失後無法解開加密備份。密鑰內容透過管線加密，備份目錄不會出現密鑰明文。加密備份只帶有值的 Podman 密鑰：Cockpit 設定頁清除帳密時留下的佔位 secret（標籤 `io.woowtech.placeholder=true`）等於未設定，不會進備份，也不會在還原後變成內容隨機的一般密鑰；podman 回答不出某個密鑰是否有值時，備份會停下來，不會略過它。這項修正之前做的加密備份可能帶有佔位 secret，用 `--with-secrets` 還原後請在設定頁再清除一次，或用 `scripts/secret.sh clear 名稱` 刪掉它。若不選 `--with-secrets`，還原時保留目前主機上的密鑰。搬到另一台主機時，先取得與備份相同的 HA 映像版本、執行 `scripts/install.sh --gh-auth` 安裝，再還原；外部 DNS 與 Cloudflare 路由需另外指向新主機。還原可接受同一個 HA 映像的不同 Podman 修訂版，不會自動跨 HA 映像版本還原。
 
 還原會先校驗，再停止 bot，另存一份 `pre-restore-<時間>/`，接著匯入資料、設定並重啟驗收。失敗會嘗試從這份舊資料自動回退；請保留它，直到確認服務與資料正常。`scripts/uninstall.sh --purge` 仍使用舊式的最後資料卷匯出，不包含 Podman 密鑰；要完整保存密鑰，請先做加密冷備份。
 
@@ -301,7 +301,8 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式、Email 登入、llm-gw），不另外抄一份。可在後面指定 `toolchain`、`published`、`signin` 或 `llm-gw`，只跑其中一項。
 - `tests/public.sh`：用本機的 TLS 替身試跑 `check-public.sh`，也確認它會擋下接錯的設定。
 - `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
-- `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰、匯入與校驗拒絕；不碰正式資料卷。CI 另測危險 tar 路徑的拒絕。
+- `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰與佔位密鑰（加密備份只帶真的那個）、匯入與校驗拒絕；不碰正式資料卷。CI 另測危險 tar 路徑的拒絕。
+- `python3 tests/test_placeholder_secrets.py`：用假的 podman 與 age（不需要容器和 age）測試佔位 secret 不進加密備份、真的密鑰一個都不少且內容不變、podman 回報失敗時備份停下來、還原後不會出現佔位 secret，以及 `scripts/cockpit-page.sh status` 對登入信元件的比對；CI 的 app-settings 工作會跑。Cockpit 管理頁登入信設定的同類測試在 `tests/test_cockpit_mail.py`。
 
 ## 與其他版本對照
 
