@@ -81,7 +81,7 @@ scripts/pair.sh signout 裝置代號
 
 規則和 HA 管理員配對頁相同：配對碼 10 分鐘內有效、只能用一次，取得管理員權限；同一類重新產生時，舊的那組會作廢；取消不會讓已登入的裝置登出。配對碼只顯示在你的終端機，不會寫進日誌。
 
-手機 QR 使用 `WTB_PUBLIC_URL` 的 HTTP(S) origin 與 `/pair#code=…`，和 HA rc.28 之後的 scanner 格式一致；Cockpit 的「開啟 App」仍保留舊的 `openmausbot://pair?…` 連結。配對碼放在 fragment，不會成為網址查詢參數。此修正的本機測試與未完成驗收見 [QR 對齊紀錄](docs/phone-qr-parity-20261202.md)。
+手機 QR（終端機與套件自帶的 Cockpit 管理頁）使用 `WTB_PUBLIC_URL` 的 origin 與 `/pair#code=…`，和 HA rc.28 之後的 scanner 格式一致；App 的掃描器只接受 HTTPS，網址是 `http://` 時請改手動填入伺服器網址與配對碼。Cockpit 的「開啟 App」仍保留舊的 `openmausbot://pair?…` 連結。配對碼放在 fragment，不會成為網址查詢參數。此修正的本機測試與未完成驗收見 [QR 對齊紀錄](docs/phone-qr-parity-20261202.md)。
 
 在瀏覽器打開配對連結後，配對碼會自動帶入，按「連線」就會登入。頁面上「在伺服器上執行 npx openmausbot pair」是上游的說明文字；在 Podman 上請改用 `scripts/pair.sh browser`。
 
