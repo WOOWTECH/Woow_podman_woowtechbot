@@ -3,6 +3,29 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## Unreleased: Cockpit settings page (VERSION unchanged)
+
+- Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.
+
+- Settings engine 2.0.3 candidate (Woow_cockpit commit `07c1731e0087e78274d846d540e377fc8159e379`): bound replay checks the observed run ID under the settings lock; new run IDs include random entropy. Legacy unbound replay remains available to old clients.
+
+- The Cockpit 「應用軟體」 page can show and change this package's settings (app settings protocol v2, the
+  three-platform settings parity): `scripts/settings.py` runs the shared engine, vendored byte-identical at
+  `scripts/lib/woow_app_settings.py` (Woow_cockpit `app-settings/` 2.0.1), as the bot's owner against
+  `config/settings.json`. Names and wording follow the HA add-on and PaaS; see `docs/settings-page.md`.
+- Settings engine 2.0.2 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): numbers beyond 2^53 are refused instead of failing the settings page; a podman failure shows a secret as unknown (`secret-unknown`) instead of not set, and clearing it is refused; apply checks the whole request and every env file it rewrites before the first secret is written, and a later failure says exactly what was stored (`partial`), which 重新套用 then applies; 重新套用 asks the run's confirmations again (`{"confirm": true}`). The tests' fake podman answers a missing secret with podman's own "no such secret" message.
+- Server name, timezone, concurrent turns and the output-token ceiling restart the bot. The settings the entry
+  point checks against each other or that render the unit (public and published URL, model gateway, sign-in mail
+  relay, Android push and the five credentials) re-run `scripts/install.sh --restart`, whose throwaway-container
+  check refuses an inconsistent combination before the running container is replaced.
+- `scripts/install.sh --restart`: restart the bot even when units and settings look unchanged (a credential
+  replaced in its podman secret changes neither). `install.sh` records the checkout in
+  `~/.config/woowtechbot/package-dir` (0600) for the Cockpit page; a plain `scripts/uninstall.sh` removes it.
+- A podman secret labelled `io.woowtech.placeholder=true` (what the settings page leaves when it clears a
+  credential: it never deletes one) counts as unset: no `Secret=` line, not mounted for the settings check,
+  `scripts/secret.sh list` shows it as unset.
+- Nothing in the image changes, so VERSION and the image tag stay as they are.
+
 ## 0.1.7-rc.27-2
 
 - Use woowtech brand blue #6183FC for the shared bubble helmet web and iPhone icons. Transparent backgrounds and the 25% bubble are preserved; PaaS and HA use the same bytes.
