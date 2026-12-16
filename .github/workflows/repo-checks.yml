@@ -1,7 +1,6 @@
 # .github/workflows/repo-checks.yml: repo-specific checks. quadlet-ci.yml is vendored from
 # Woow_quadlet_migration_plan/lib and must not be edited; checks that belong to this repo live here.
-# The woowtechbot base image is private, so CI tests the Podman layer with test doubles of the
-# HA add-on modules; tests/smoke.sh runs the real image on a host.
+# The base-image job also exercises the real public HA base on a clean Podman host.
 name: repo-checks
 
 on:
@@ -36,6 +35,10 @@ jobs:
         run: python3 tests/test_prepare_antigravity.py -v
       - name: Prebuilt image checks (labels, base layers, Google files, Podman files)
         run: python3 tests/test_verify_adopted_image.py -v
+      - name: Validate HA pin changes against synthetic OCI configs
+        run: python3 tests/test_prepare_ha_upgrade.py -v
+      - name: Check registry receipt and refusal cases
+        run: python3 tests/test_fetch_ha_base.py -v
       - name: Adopting a prebuilt image (install.sh --adopt-image with test doubles)
         run: python3 tests/test_adopt_image.py -v
 
@@ -57,3 +60,42 @@ jobs:
           fi
           ! grep -rInE '(wtbha?1\.[0-9a-f]{8}-[0-9a-f]{4}-|private_[A-Za-z0-9_-]{8,}/mcp|gh[ops]_[A-Za-z0-9]{20,}|eyJhIjoi[A-Za-z0-9+/=]{40,})' \
             --exclude-dir=.git .
+
+  base-image:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install rootless Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman --version
+      - name: Pull the pinned HA digest and build the Podman image offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$PWD"
+          source scripts/common.sh
+          python3 scripts/fetch-ha-base.py
+          podman image exists "$WTB_BASE_IMAGE"
+          context=$(mktemp -d)
+          python3 scripts/prepare-antigravity.py "$context" "$(podman info --format '{{.Store.GraphRoot}}')"
+          podman build --pull=never --network=none -f image/Containerfile \
+            --build-context "antigravity=$context" --build-arg "BASE_IMAGE=$WTB_BASE_IMAGE" \
+            --build-arg "WTB_VERSION=$WTB_VERSION" --tag "$WTB_IMAGE" image
+          podman image inspect "$WTB_IMAGE" > "$RUNNER_TEMP/inspect.json"
+          python3 - "$RUNNER_TEMP/inspect.json" "$WTB_VERSION" "$WTB_BASE_IMAGE" <<'PYTHON'
+          import json, runpy, sys
+          with open(sys.argv[1]) as source:
+              docs = json.load(source)
+          runpy.run_path('scripts/verify-adopted-image.py')['check_config'](
+              docs, image_id=docs[0]['Id'].removeprefix('sha256:'), version=sys.argv[2], base_image=sys.argv[3])
+          PYTHON
+          podman run --rm --network=none --read-only --user maus --tmpfs /tmp:rw,mode=1777,size=1g \
+            --entrypoint node "$WTB_IMAGE" /opt/woowtechbot-podman/antigravity-check.cjs
+          podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+            --env-file config/woowtechbot.env.example "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check

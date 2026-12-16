@@ -7,7 +7,7 @@
 #   --set KEY=VALUE    store a per-host setting in ~/.config/woowtechbot/woowtechbot.env first
 #                      (repeatable), e.g. --set WTB_PUBLIC_URL=https://bot.example.com.
 #                      Only keys of the example file; never credentials (use scripts/secret.sh).
-#   --gh-auth          pull the private base image with the gh CLI's token (kept in a tmpfs file
+#   --gh-auth          pull a private prebuilt image with the gh CLI's token (kept in a tmpfs file
 #                      for the pull only, never in argv or on disk); otherwise `podman login ghcr.io`
 #   --rebuild          rebuild localhost/woowtechbot-podman:<VERSION> even when it exists
 #   --adopt-image REF  use a prebuilt image instead of pulling the base and building one: an image ID,
@@ -54,13 +54,15 @@ while (($#)); do
 done
 dry=${QL_DRY_RUN:-0}
 
-# wtb_pull_base: the HA add-on image is private on GHCR. Nothing is pulled when it is present.
+# Use the cached config ID when available. A public base must match both pinned digests.
 wtb_pull_base() {
   local dir='' login graph free_kib
   if podman image exists "$WTB_BASE_IMAGE"; then return 0; fi
   if [[ $WTB_BASE_IMAGE == sha256:* ]]; then
     [[ $dry == 1 ]] && { ql_info "[dry-run] requires verified local image $WTB_BASE_IMAGE"; return 0; }
-    ql_die "the verified HA base $WTB_BASE_IMAGE is not imported; follow docs/rc31-import.md before installing"
+    python3 "$REPO/scripts/fetch-ha-base.py" || ql_die "could not verify the HA base, see docs/rc33-base.md"
+    podman image exists "$WTB_BASE_IMAGE" || ql_die "missing pinned config $WTB_BASE_IMAGE after pull"
+    return 0
   fi
   if [[ $dry == 1 ]]; then ql_info "[dry-run] would pull $WTB_BASE_TAG ($WTB_BASE_IMAGE)"; return 0; fi
   graph=$(podman info --format '{{.Store.GraphRoot}}')

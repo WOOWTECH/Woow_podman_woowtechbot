@@ -3,7 +3,12 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
-## Unreleased: phone pairing QR (inside the image: needs the next image revision; VERSION unchanged)
+## 0.1.7-rc.33-1 (candidate)
+
+- Use the public amd64 HA rc.33 release pinned by manifest, config and layer chain. Verify the image before building the local wrapper.
+- Retain the prior package and pre-upgrade backup together. See [the rollback procedure](docs/rc33-base.md).
+
+### Phone pairing QR
 
 - The phone pairing QR (the terminal's `scripts/pair.sh phone` and the package's own Cockpit page) encodes
   `<WTB_PUBLIC_URL>/pair#code=<one-time code>` like HA rc.28 and later, instead of the legacy
@@ -12,7 +17,7 @@ the revision of this repo's packaging on it.
   `pair.cjs` is copied into the image, so this takes effect with the next image revision. See
   `docs/phone-qr-parity-20261202.md`.
 
-## Unreleased: Cockpit settings page (VERSION unchanged)
+### Cockpit settings page
 
 - Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.
 

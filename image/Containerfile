@@ -13,7 +13,7 @@ COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
 # rely on. brand.cjs checks that the base ships the transparent bubble helmet icons of
 # /opt/woowtechbot-podman/brand (HA has since 0.1.7-rc.27) with ?v=<hash of the file> on every icon address; on
 # an older base (rc.26: white tile; rc.25 and older: PaaS woowtech bot) it puts them in place first.
-RUN test "$BASE_IMAGE" = 'sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c' && \
+RUN test "$BASE_IMAGE" = 'sha256:d66aa3d7733310f08fe351daf82e14e046a1a1c87bcf2f4ff16f4e230ac62dd5' && \
     test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
     chmod 0755 /opt/woowtechbot-antigravity && \
     test "$(find /opt/woowtechbot-antigravity -mindepth 1 -maxdepth 1 | wc -l)" -eq 2 && \

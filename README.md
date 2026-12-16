@@ -1,6 +1,6 @@
 # woowtechbot for Podman
 
-目前版本是 `0.1.7-rc.31-2`，使用已核對的 HA rc.31 匯入映像；安裝前必須具備固定 image config ID。[交付與還原方式](docs/rc31-import.md) 說明來源、驗證及限制。rc.31 尚未發布到 GHCR；以下歷史驗收都是當時版本的紀錄，不代表這一版已重新驗過。
+這份候選套件是 `0.1.7-rc.33-1`，以 [HA rc.33 公開映像](docs/rc33-base.md) 為基底。安裝程式會核對發布摘要、架構與映像識別碼。以下實機紀錄沿用當時測試的版號。
 
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
@@ -10,7 +10,7 @@ woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://gith
 
 ## 它怎麼運作
 
-Podman 版直接執行 HA 外掛 rc.31 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
+Podman 版直接執行 HA 外掛 rc.33 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
 2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
@@ -21,7 +21,7 @@ Podman 版直接執行 HA 外掛 rc.31 的映像（以 `scripts/common.sh` 的�
 
 - x86_64 主機（映像只有 amd64）、rootless Podman 4.9 以上（Ubuntu 24.04）、systemd user 與 linger。
 - 映像約 6.6 GiB，資料建議至少留 20 GB；容器預設上限 4 GiB 記憶體、2 核。
-- 本分支需先取得並核對 [HA rc.31 固定匯入映像](docs/rc31-import.md)；既有 GHCR 登入無法取代此步驟。
+- [HA rc.33 基底與還原](docs/rc33-base.md)列出版本來源和復原程序。若已有對應基底，安裝時可沿用。
 
 ## 安裝
 

@@ -16,11 +16,10 @@ CONTAINERS=("woowtechbot:woowtechbot.service" "woowtechbot-tunnel:woowtechbot-tu
 # env keys allowed to carry user-supplied credentials (ERE on the whole key; empty = none):
 # every credential of this app is a podman secret (scripts/secret.sh).
 ENV_CREDENTIAL_ALLOW=''
-# Owner-host delivery of the frozen HA rc.31 image. This is its immutable config
-# ID after docker-save/podman-load, not a claim that rc.31 is published on GHCR.
-# A missing imported image fails closed in install.sh. See docs/rc31-import.md.
-WTB_BASE_TAG=verified-ha-import:0.1.7-rc.31
-WTB_BASE_IMAGE=sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c
+# Keep the local config ID separate from the GHCR manifest digest in config/ha-base.json.
+# The offline build uses this immutable ID. See docs/rc33-base.md.
+WTB_BASE_TAG=verified-ha-import:0.1.7-rc.33
+WTB_BASE_IMAGE=sha256:d66aa3d7733310f08fe351daf82e14e046a1a1c87bcf2f4ff16f4e230ac62dd5
 # the local image: one tag per repo VERSION, so an upgrade keeps the previous image for rollback
 WTB_VERSION=$(cat "$REPO/VERSION")
 WTB_IMAGE=localhost/woowtechbot-podman:$WTB_VERSION

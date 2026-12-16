@@ -1,7 +1,7 @@
 """Builders shared by tests/test_verify_adopted_image.py and tests/test_adopt_image.py.
 
 They make what `podman image inspect` and `podman cp CONTAINER:DIR -` print for a prebuilt image,
-from the pinned base layers in tests/fixtures/base-rc31-layers.txt and from the files of this checkout.
+from the pinned base layers in tests/fixtures/base-ha-layers.txt and from the files of this checkout.
 """
 import importlib.util
 import io
@@ -25,7 +25,7 @@ def load_verifier():
 
 
 def base_layers():
-    lines = (REPO / 'tests/fixtures/base-rc31-layers.txt').read_text().splitlines()
+    lines = (REPO / 'tests/fixtures/base-ha-layers.txt').read_text().splitlines()
     return [line for line in lines if line.startswith('sha256:')]
 
 
