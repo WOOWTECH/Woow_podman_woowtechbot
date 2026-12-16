@@ -1,0 +1,51 @@
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[1]
+propose=runpy.run_path(str(ROOT / 'scripts/prepare-ha-upgrade.py'))['propose']
+
+class Pins(unittest.TestCase):
+    def setUp(self):
+        self.next='99.0.0-rc.1'
+        self.doc={'os':'linux','architecture':'amd64','config':{'Cmd':['node','/opt/omb-addon/supervisor.cjs'],
+            'Labels':{'io.hass.type':'addon','io.hass.name':'woowtechbot','io.hass.arch':'amd64',
+                      'io.hass.version':self.next,'org.opencontainers.image.version':self.next}},
+            'rootfs':{'type':'layers','diff_ids':['sha256:'+v*64 for v in '012']}}
+    def patch(self,expected=None):
+        raw=json.dumps(self.doc).encode()
+        return propose(raw,expected or 'sha256:'+hashlib.sha256(raw).hexdigest(),self.next)
+    def test_other_digest(self):
+        with self.assertRaises(ValueError):self.patch('sha256:'+'0'*64)
+    def test_arm(self):
+        self.doc['architecture']='arm64'
+        with self.assertRaises(ValueError):self.patch()
+    def test_disagree(self):
+        self.doc['config']['Labels']['io.hass.version']='0.0.1'
+        with self.assertRaises(ValueError):self.patch()
+    def test_bad_chain(self):
+        self.doc['rootfs']['diff_ids'].append('sha256:invalid')
+        with self.assertRaises(ValueError):self.patch()
+    def test_not_new(self):
+        self.next=(ROOT/'VERSION').read_text().strip().rsplit('-',1)[0]
+        for k in ['io.hass.version','org.opencontainers.image.version']:self.doc['config']['Labels'][k]=self.next
+        with self.assertRaises(ValueError):self.patch()
+    def test_generate(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree=Path(d)/'copy'
+            shutil.copytree(ROOT,tree,ignore=shutil.ignore_patterns('.git','__pycache__','node_modules'))
+            subprocess.run(['git','apply','-'],input=self.patch(),text=True,cwd=tree,check=True)
+            pins=runpy.run_path(str(tree/'scripts/verify-adopted-image.py'))
+            layers=self.doc['rootfs']['diff_ids']
+            self.assertEqual(pins['BASE_CHAIN_ID'],pins['chain_id'](layers))
+            self.assertEqual(pins['BASE_LAYER_COUNT'],len(layers))
+            self.assertIn('WTB_BASE_IMAGE='+pins['BASE_IMAGE'],(tree/'scripts/common.sh').read_text())
+            self.assertEqual((tree/'VERSION').read_text().strip(),self.next+'-1')
+            self.assertEqual((tree/'tests/fixtures/base-ha-layers.txt').read_text().splitlines()[1:],layers)
+
+if __name__=='__main__':unittest.main()

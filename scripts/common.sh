@@ -16,8 +16,8 @@ CONTAINERS=("woowtechbot:woowtechbot.service" "woowtechbot-tunnel:woowtechbot-tu
 # env keys allowed to carry user-supplied credentials (ERE on the whole key; empty = none):
 # every credential of this app is a podman secret (scripts/secret.sh).
 ENV_CREDENTIAL_ALLOW=''
-# Owner-host delivery of the frozen HA rc.31 image. This is its immutable config
-# ID after docker-save/podman-load, not a claim that rc.31 is published on GHCR.
+# Owner-host delivery of the frozen HA image. This is its immutable config
+# ID after docker-save/podman-load, not a claim that it is published on GHCR.
 # A missing imported image fails closed in install.sh. See docs/rc31-import.md.
 WTB_BASE_TAG=verified-ha-import:0.1.7-rc.31
 WTB_BASE_IMAGE=sha256:d4bd5e29832ea6b140bbf73ef970021bc7a65c585004780f8f0d0f9839fa903c

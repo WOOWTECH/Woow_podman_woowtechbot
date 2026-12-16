@@ -17,7 +17,7 @@ verified on the build host fixes every byte, so adopt by name@sha256:DIGEST when
 
 Pins to update together with their sources:
   RUNTIME_FILES  the sha256sum lines of image/Containerfile and MEMBERS of scripts/prepare-antigravity.py
-  BASE_*         tests/fixtures/base-rc31-layers.txt, made from `podman image inspect <base> --format
+  BASE_*         tests/fixtures/base-ha-layers.txt, made from `podman image inspect <base> --format
                  '{{range .RootFS.Layers}}{{println .}}{{end}}'`; BASE_LAYER_COUNT is its number of
                  sha256 lines and BASE_CHAIN_ID is chain_id() of them
   CMD, PATH      the CMD and ENV lines of image/Containerfile
