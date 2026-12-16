@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 import urllib.request
 
 REPO = Path(__file__).resolve().parent.parent
@@ -46,6 +48,12 @@ case $1 in
 esac
 '''
 FAKE_SYSTEMCTL = '#!/bin/sh\nprintf "ActiveState=active\\nSubState=running\\nNRestarts=0\\nLoadState=loaded\\n"\n'
+
+
+def qr_value(svg):
+    """What the stand-in qr.cjs (tests/fixtures/addon/qr.cjs) was asked to encode; it records it in data-value."""
+    found = re.search(r'data-value="([^"]*)"', svg)
+    return urllib.parse.unquote(found.group(1)) if found else None
 
 
 def load_helper():
@@ -178,6 +186,12 @@ class HelperTest(unittest.TestCase):
         self.assertTrue(phone['inviteUrl'].startswith('openmausbot://pair?'))
         self.assertTrue(phone['qrSvg'].startswith('<svg'))
         self.assertEqual(phone['server'], 'https://bot.example.com')
+        # The page's QR holds the same link as HA rc.28 and later (<public URL>/pair#code=<code>), not the
+        # legacy invite, which only the "Open App" button keeps.
+        scanner = f'https://bot.example.com/pair#code={phone["code"]}'
+        self.assertEqual(qr_value(phone['qrSvg']), scanner)
+        self.assertEqual(phone['url'], scanner)
+        self.assertNotEqual(qr_value(phone['qrSvg']), phone['inviteUrl'])
         self.assertTrue(abs(phone['now'] - time.time() * 1000) < 60000)
         log = self.log.read_text()
         for code in (browser['code'], phone['code']):

@@ -7,7 +7,7 @@
 // It follows the HA add-on's administrator page (pairing-portal.cjs): codes come from the app's
 // loopback owner API, last 10 minutes, work once, carry the admin and client scopes, and making a
 // new code of a kind first revokes this tool's unused code of that kind. A phone code needs the
-// public URL, and its QR encodes the app's openmausbot://pair? invite locally.
+// public URL; the scanner takes /pair#code while Open App keeps the legacy invite.
 //
 //   pair.cjs browser [--local-origin URL] [--json] [--by ACCOUNT]
 //   pair.cjs phone [--json] [--by ACCOUNT]
@@ -135,7 +135,7 @@ async function revoke(entries) {
 async function mint(kind, { now = Date.now, by = '' } = {}) {
   const label = labelFor(kind, by);
   const server = publicUrl();
-  if (kind === 'phone' && !server) {
+  if (kind === 'phone' && !/^https?:\/\//.test(server)) {
     throw new PairError('手機配對需要手機連得到的網址：請先在 ~/.config/woowtechbot/woowtechbot.env 填入 WTB_PUBLIC_URL，再執行 scripts/install.sh。', 2);
   }
   let live = await pending();
@@ -154,7 +154,8 @@ async function mint(kind, { now = Date.now, by = '' } = {}) {
     throw new PairError('手機配對連結還沒準備好，請稍後再試。');
   }
   return { id: entry.id, kind, code: entry.code, expiresAt: entry.expiresAt, server,
-    inviteUrl: kind === 'phone' ? entry.inviteUrl : null };
+    inviteUrl: kind === 'phone' ? entry.inviteUrl : null,
+    qrUrl: kind === 'phone' ? `${server}/pair#code=${encodeURIComponent(entry.code)}` : null };
 }
 
 // A terminal QR made locally (pairing secrets never go to a QR web service): two module rows per
@@ -198,7 +199,7 @@ function render(result, { localOrigin = '', tty = false } = {}) {
     out.push('用 MausBot App 掃描下面的 QR Code；或在 App 的「連線至電腦」手動填入：');
     out.push(`  伺服器網址：${result.server}`);
     out.push(`  配對碼：${result.code}`);
-    if (tty) out.push('', terminalQr(result.inviteUrl), '');
+    if (tty) out.push('', terminalQr(result.qrUrl), '');
     else out.push('（不是在終端機裡執行，所以不顯示 QR Code。）');
   }
   out.push(`重新產生會讓這組碼失效；取消：scripts/pair.sh cancel ${result.kind}`);
@@ -233,7 +234,7 @@ async function run(argv, { stdout = process.stdout } = {}) {
     try {
       if (json) {
         const base = command === 'browser' ? result.server || localOrigin : result.server;
-        const qrSvg = result.inviteUrl ? require(path.resolve(ADDON, 'qr.cjs')).qrSvg(result.inviteUrl) : null;
+        const qrSvg = result.qrUrl ? require(path.resolve(ADDON, 'qr.cjs')).qrSvg(result.qrUrl) : null;
         output = JSON.stringify({ ...result, now: Date.now(), qrSvg,
           url: base ? `${base}/pair#code=${encodeURIComponent(result.code)}` : null });
       } else output = render(result, { localOrigin, tty: Boolean(stdout.isTTY) });

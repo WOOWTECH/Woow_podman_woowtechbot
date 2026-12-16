@@ -105,6 +105,36 @@ test('a phone code shows the server, the code and, on a terminal, a QR code', as
   assert.equal(qr.split('\n').length, Math.ceil((3 + 8) / 2));
 });
 
+test('terminal and Cockpit QR encode the scanner URL while Open App keeps its legacy invite', async () => {
+  const terminal = capture();
+  terminal.stdout.isTTY = true;
+  await pair.run(['phone'], { stdout: terminal.stdout });
+  const expected = 'https://bot.example.com/pair#code=ABCD-EFGH-JKLM';
+  const QRCode = require('./fixtures/addon/vendor/qrcode-terminal/vendor/QRCode');
+  assert.equal(QRCode.lastValue, expected);
+  const out = capture();
+  await pair.run(['phone', '--json'], { stdout: out.stdout });
+  const result = JSON.parse(out.text());
+  assert.equal(result.qrUrl, expected);
+  assert.equal(result.url, expected);
+  assert.equal(require('./fixtures/addon/qr.cjs').lastValue, expected);
+  assert.match(result.inviteUrl, /^openmausbot:\/\/pair\?/);
+  assert.equal(state.calls.some(call => call.url === '/api/auth/pair'), false);
+});
+
+test('scanner URLs encode codes in the fragment and use only the configured origin', async () => {
+  fs.writeFileSync(optionsFile, JSON.stringify({ public_url: 'https://bot.example.com/' }));
+  const code = 'A/B?# C&';
+  state.mint = body => ({ id: 'encoded-code', code, expiresAt: Date.now() + body.ttlMs,
+    inviteUrl: 'openmausbot://pair?legacy=kept' });
+  const out = capture();
+  await pair.run(['phone', '--json'], { stdout: out.stdout });
+  const result = JSON.parse(out.text());
+  assert.equal(result.qrUrl, 'https://bot.example.com/pair#code=' + encodeURIComponent(code));
+  assert.equal(new URL(result.qrUrl).search, '');
+  assert.equal(new URL(result.qrUrl).origin, 'https://bot.example.com');
+});
+
 test('a phone code without the app invite is revoked and refused', async () => {
   state.mint = body => ({ id: 'bad-1', code: 'X', expiresAt: Date.now() + body.ttlMs, inviteUrl: 'https://evil.example/' });
   await assert.rejects(pair.run(['phone'], { stdout: capture().stdout }), /手機配對連結/);
@@ -186,10 +216,18 @@ test('a JSON code carries the server time, so the page counts down by it', async
 });
 
 test('a code that cannot be shown is cancelled', async () => {
-  state.mint = body => ({ id: 'long-qr', code: 'ABCD-EFGH-JKLM', expiresAt: Date.now() + body.ttlMs,
-    inviteUrl: 'openmausbot://pair?' + 'x'.repeat(3000) });
+  state.mint = body => ({ id: 'long-qr', code: 'x'.repeat(3000), expiresAt: Date.now() + body.ttlMs,
+    inviteUrl: 'openmausbot://pair?legacy=kept' });
   await assert.rejects(pair.run(['phone', '--json'], { stdout: capture().stdout }), /已經取消/);
   assert.ok(state.calls.some(c => c.method === 'DELETE' && c.url.endsWith('/long-qr')));
+});
+
+test('a phone QR requires HTTP(S) and rejects other schemes before minting', async () => {
+  for (const public_url of ['ftp://bot.example.com', 'file:///tmp/bot', 'javascript:alert(1)']) {
+    fs.writeFileSync(optionsFile, JSON.stringify({ public_url }));
+    await assert.rejects(pair.run(['phone'], { stdout: capture().stdout }), err => err.code === 2);
+  }
+  assert.equal(state.calls.length, 0);
 });
 
 test('devices lists the signed-in devices without their tokens', async () => {

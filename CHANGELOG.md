@@ -3,6 +3,15 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## Unreleased: phone pairing QR (inside the image: needs the next image revision; VERSION unchanged)
+
+- The phone pairing QR (the terminal's `scripts/pair.sh phone` and the package's own Cockpit page) encodes
+  `<WTB_PUBLIC_URL>/pair#code=<one-time code>` like HA rc.28 and later, instead of the legacy
+  `openmausbot://pair?` invite. The Cockpit page's 「開啟 App」 link keeps the legacy invite, and a code that
+  cannot be drawn is still cancelled. A `WTB_PUBLIC_URL` that is not http(s) is refused before a code is made.
+  `pair.cjs` is copied into the image, so this takes effect with the next image revision. See
+  `docs/phone-qr-parity-20261202.md`.
+
 ## Unreleased: Cockpit settings page (VERSION unchanged)
 
 - Settings engine 2.0.4 candidate: refuse settings, actions and retries when systemd state cannot be confirmed, before writing settings or starting a job; pinned by SHA-256.
