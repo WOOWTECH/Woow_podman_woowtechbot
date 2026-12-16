@@ -44,6 +44,7 @@ class Pins(unittest.TestCase):
             layers=self.doc['rootfs']['diff_ids']
             self.assertEqual(pins['BASE_CHAIN_ID'],pins['chain_id'](layers))
             self.assertEqual(pins['BASE_LAYER_COUNT'],len(layers))
+            self.assertIn(pins['BASE_IMAGE'],(tree/'image/Containerfile').read_text())
             self.assertIn('WTB_BASE_IMAGE='+pins['BASE_IMAGE'],(tree/'scripts/common.sh').read_text())
             self.assertEqual((tree/'VERSION').read_text().strip(),self.next+'-1')
             self.assertEqual((tree/'tests/fixtures/base-ha-layers.txt').read_text().splitlines()[1:],layers)

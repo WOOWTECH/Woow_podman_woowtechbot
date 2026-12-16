@@ -69,7 +69,7 @@ class ConfigChecks(unittest.TestCase):
             return lambda docs: docs[0]['RootFS'].__setitem__('Layers', new)
 
         def replace_layer(docs):
-            docs[0]['RootFS']['Layers'][40] = 'sha256:' + '9' * 64
+            docs[0]['RootFS']['Layers'][module.BASE_LAYER_COUNT - 1] = 'sha256:' + '9' * 64
 
         def env(new):
             return lambda docs: docs[0]['Config'].__setitem__('Env', new)

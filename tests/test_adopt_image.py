@@ -22,7 +22,7 @@ from adopt_image_helpers import (IMAGE_ID, REPO, SCRIPT, VERSION, base_layers, c
 INSTALL = (REPO / 'scripts' / 'install.sh').read_text()
 FUNCTIONS = INSTALL[INSTALL.index('wtb_check_antigravity() {'):INSTALL.index('\n# ---- 1. host preflight')]
 BASE = load_verifier().BASE_IMAGE
-BASE_TAG = 'verified-ha-import:0.1.7-rc.31'
+BASE_TAG = 'verified-ha-import:0.1.7-rc.33'
 TAG = 'localhost/woowtechbot-podman:' + VERSION
 REGISTRY_TAG = 'ghcr.io/woowtech/woowtechbot-podman:' + VERSION
 REGISTRY_DIGEST = 'ghcr.io/woowtech/woowtechbot-podman@sha256:' + '5' * 64

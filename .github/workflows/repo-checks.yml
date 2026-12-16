@@ -38,6 +38,8 @@ jobs:
         run: python3 tests/test_verify_adopted_image.py -v
       - name: Validate HA pin changes against synthetic OCI configs
         run: python3 tests/test_prepare_ha_upgrade.py -v
+      - name: Check registry receipt and refusal cases
+        run: python3 tests/test_fetch_ha_base.py -v
       - name: Adopting a prebuilt image (install.sh --adopt-image with test doubles)
         run: python3 tests/test_adopt_image.py -v
 

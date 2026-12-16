@@ -52,6 +52,7 @@ def propose(raw, expected, release, root=ROOT):
     fixture = 'tests/fixtures/base-ha-layers.txt'
     docs = {
         'VERSION':release+'-1\n',
+        'image/Containerfile':change('image/Containerfile', [(before,image)]),
         'scripts/common.sh':change('scripts/common.sh', [
             ('WTB_BASE_TAG=verified-ha-import:'+old, 'WTB_BASE_TAG=verified-ha-import:'+release),
             ('WTB_BASE_IMAGE='+before, 'WTB_BASE_IMAGE='+image)]),
