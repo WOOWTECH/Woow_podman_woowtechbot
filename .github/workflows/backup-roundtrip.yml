@@ -1,0 +1,56 @@
+name: backup round trip
+# The cold backup and restore code against real rootless podman and real age, with synthetic data in a throwaway volume,
+# and the sign-in mail settings against a real secret store of their own.
+# ubuntu-24.04 has the same podman as the hosts this package targets (4.9.3).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "cockpit/**"
+      - "config/**"
+      - "VERSION"
+      - "tests/backup-restore.sh"
+      - "tests/test_cockpit_mail.py"
+      - ".github/workflows/backup-roundtrip.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "cockpit/**"
+      - "config/**"
+      - "VERSION"
+      - "tests/backup-restore.sh"
+      - "tests/test_cockpit_mail.py"
+      - ".github/workflows/backup-roundtrip.yml"
+permissions:
+  contents: read
+jobs:
+  round-trip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install podman and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman age
+          podman --version
+          age --version
+      - name: Back up, encrypt, restore and compare
+        run: tests/backup-restore.sh
+      - name: Save the sign-in mail settings
+        env:
+          WTB_TEST_REAL_PODMAN: "1"
+        run: |
+          set -euo pipefail
+          # The page's helper talks to the account's own service manager, which a runner does not always start.
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          sudo loginctl enable-linger "$(id -un)"
+          for _ in $(seq 40); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 0.5; done
+          python3 tests/test_cockpit_mail.py -v
+      - name: Nothing is left behind
+        run: |
+          set -euo pipefail
+          test -z "$(podman volume ls -q)"
+          test -z "$(podman secret ls -q)"

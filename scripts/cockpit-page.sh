@@ -193,6 +193,13 @@ status_page() {
   else state="和 repo 不同（要更新就重新 install）"
   fi
   printf '後端元件      %s\n' "$state"
+  # the sign-in mail helper is a separate copy: a fix to it (cockpit/mail-settings.py) only reaches the host with install
+  if [[ ! -d $MAIL_DIR ]]; then state="未安裝"
+  elif cmp -s -- "$SRC/mail-settings.sh" "$MAIL_DIR/mail-settings.sh" && cmp -s -- "$SRC/mail-settings.py" "$MAIL_DIR/mail-settings.py" \
+    && cmp -s -- "$REPO/scripts/lib/quadlet-lib.sh" "$MAIL_DIR/quadlet-lib.sh"; then state="和 repo 相同"
+  else state="和 repo 不同（要更新就重新 install）"
+  fi
+  printf '登入信元件    %s\n' "$state"
   if [[ -f $CONFIG ]]; then
     printf 'bot 帳號      %s\n' "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["owner"])' "$CONFIG" 2>/dev/null || echo '設定檔格式不正確')"
   else

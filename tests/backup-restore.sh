@@ -9,15 +9,18 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 . "$REPO/scripts/lib/quadlet-lib.sh"
 # shellcheck source=../scripts/common.sh
 . "$REPO/scripts/common.sh"
+# shellcheck source=../scripts/render-args.sh
+. "$REPO/scripts/render-args.sh"
 # shellcheck source=../scripts/backup-lib.sh
 . "$REPO/scripts/backup-lib.sh"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wtb-backup-test.XXXXXX")
 name=wtb-backup-test-${tmp##*.}
 secret=$name-secret
+placeholder=$name-placeholder
 clean() {
   podman volume rm "$name" >/dev/null 2>&1 || :
-  podman secret rm "$secret" >/dev/null 2>&1 || :
+  podman secret rm "$secret" "$placeholder" >/dev/null 2>&1 || :
   rm -rf -- "$tmp"
 }
 ql_cleanup clean clean
@@ -91,6 +94,20 @@ printf changed | podman secret create --replace "$secret" - >/dev/null
 wtb_restore_secret_set "$tmp/encrypted" "$secret" "$tmp/identity"
 podman secret inspect --showsecret --format '{{json .SecretData}}' "$secret" \
   | python3 -I -c 'import json,sys; assert json.load(sys.stdin) == "synthetic-secret\n\n"'
+# What the Cockpit settings page leaves when it clears a credential is a labelled placeholder: it is no
+# credential, so an encrypted backup leaves it out (and keeps the real secret next to it).
+printf 'random-placeholder\n' | podman secret create --label io.woowtech.placeholder=true "$placeholder" - >/dev/null
+[[ $(wtb_secret_state "$secret") == set && $(wtb_secret_state "$placeholder") == placeholder \
+  && $(wtb_secret_state "$name-absent") == absent ]]
+WTB_SECRETS=("$secret" "$placeholder")
+mkdir -m 700 "$tmp/with-placeholder"
+wtb_export_secrets "$tmp/with-placeholder" "$recipient"
+[[ $WTB_EXPORTED_SECRETS == "$secret" && -f $tmp/with-placeholder/secrets/$secret.age \
+  && ! -e $tmp/with-placeholder/secrets/$placeholder.age ]]
+age -d -i "$tmp/identity" "$tmp/with-placeholder/secrets/$secret.age" \
+  | python3 -I -c 'import sys; assert sys.stdin.buffer.read() == b"synthetic-secret\n\n"'
+WTB_SECRETS=("$secret")
+printf 'ok   an encrypted backup leaves a placeholder secret out and keeps the real one\n'
 printf 'format=woowtechbot-cold-v1\nversion=%s\nbase_image=%s\nmode=age\nrecipient=%s\nsecrets=%s\n' \
   "$WTB_VERSION" "$WTB_BASE_IMAGE" "$recipient" "$secret" >"$tmp/encrypted/manifest.txt"
 chmod 600 "$tmp/encrypted/manifest.txt"

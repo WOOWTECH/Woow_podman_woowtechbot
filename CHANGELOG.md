@@ -33,6 +33,15 @@ the revision of this repo's packaging on it.
 - A podman secret labelled `io.woowtech.placeholder=true` (what the settings page leaves when it clears a
   credential: it never deletes one) counts as unset: no `Secret=` line, not mounted for the settings check,
   `scripts/secret.sh list` shows it as unset.
+- The same rule now holds in the two places that still went by "the secret exists": the package's own Cockpit
+  page (Tools > woowtechbot, `cockpit/mail-settings.py`) shows a placeholder sign-in mail token as not set, so a
+  relay URL cannot be saved on top of random data, and a new token replaces the placeholder; and the encrypted
+  cold backup (`scripts/backup.sh --age-recipient`, and the pre-restore copy of `scripts/restore.sh`) no longer
+  carries placeholder secrets, so `--with-secrets` cannot bring one back as an ordinary credential. A secret that
+  podman cannot be asked about stops the backup; it is never skipped. New `wtb_secret_state` in
+  `scripts/render-args.sh`; `scripts/cockpit-page.sh status` reports whether the host's sign-in mail helper is the
+  repo's copy (re-run `sudo scripts/cockpit-page.sh install` to update it). Backups made before this change may
+  still carry placeholders: clear them again after a `--with-secrets` restore. See `docs/settings-page.md`.
 - Nothing in the image changes, so VERSION and the image tag stay as they are.
 
 ## 0.1.7-rc.27-2

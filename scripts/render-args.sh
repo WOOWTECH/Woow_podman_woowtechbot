@@ -24,6 +24,24 @@ wtb_secret_present() {
   [[ $placeholder != true ]]
 }
 
+# wtb_secret_state <name>: the same rule as wtb_secret_present, for a caller that must not take a
+# podman failure for "not set" (the cold backup: a real secret left out by mistake would be missing
+# from the backup, and scripts/restore.sh --with-secrets removes the secrets a backup does not list).
+# Prints absent (no such secret), placeholder (see above) or set (a secret that holds a value someone
+# set); prints nothing and returns 1 when podman cannot say. Reads the label only, never the value.
+wtb_secret_state() {
+  local rc=0 placeholder
+  podman secret exists "$1" >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0) ;;
+    1) printf 'absent'; return 0 ;;
+    *) return 1 ;;
+  esac
+  placeholder=$(podman secret inspect --format '{{index .Spec.Labels "io.woowtech.placeholder"}}' "$1" 2>/dev/null) \
+    || return 1
+  if [[ $placeholder == true ]]; then printf 'placeholder'; else printf 'set'; fi
+}
+
 render_args() {
   local bind port pport prefix version image published secret lines='' image_id=${2:-}
   bind=$(ql_env_get WOOW_WTB_BIND)
