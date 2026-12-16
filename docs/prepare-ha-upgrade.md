@@ -6,7 +6,9 @@ configuration digest obtained independently from the approved build receipt.
 Do not substitute a manifest digest, a tag, or a digest calculated from an
 untrusted file. The script only prints a patch. It cannot authorize a release.
 
-    python3 scripts/prepare-ha-upgrade.py "$CONFIG_BLOB" --expected-config "$APPROVED_CONFIG_ID" --release "$HA_RELEASE" > /tmp/ha-pins-$$.patch
+Use the raw manifest and approved release receipt from that same publication. The receipt uses the fields in `config/ha-base.json`. Verify its source commit and publishing run independently.
+
+    python3 scripts/prepare-ha-upgrade.py "$CONFIG_BLOB" --expected-config "$APPROVED_CONFIG_ID" --release "$HA_RELEASE" --manifest "$RAW_MANIFEST" --receipt "$RELEASE_RECEIPT" > /tmp/ha-pins-$$.patch
     git apply --check /tmp/ha-pins-$$.patch
 
 Review the generated version, image ID, layer chain and tests before applying.

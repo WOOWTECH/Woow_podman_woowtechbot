@@ -17,9 +17,22 @@ class Pins(unittest.TestCase):
             'Labels':{'io.hass.type':'addon','io.hass.name':'woowtechbot','io.hass.arch':'amd64',
                       'io.hass.version':self.next,'org.opencontainers.image.version':self.next}},
             'rootfs':{'type':'layers','diff_ids':['sha256:'+v*64 for v in '012']}}
-    def patch(self,expected=None):
+    def patch(self,expected=None,**changes):
         raw=json.dumps(self.doc).encode()
-        return propose(raw,expected or 'sha256:'+hashlib.sha256(raw).hexdigest(),self.next)
+        image='sha256:'+hashlib.sha256(raw).hexdigest()
+        layers=[{'digest':value,'size':100} for value in self.doc['rootfs']['diff_ids']]
+        manifest=json.dumps({'schemaVersion':2,'config':{'digest':image,'size':len(raw)},'layers':layers}).encode()
+        receipt={'image':'ghcr.io/woowtech/amd64-woowtechbot','arch':'amd64','release':self.next,
+                 'commit':'1'*40,'run':77,'manifest':'sha256:'+hashlib.sha256(manifest).hexdigest(),
+                 'config':image,'layers':len(layers),'compressed_bytes':len(layers)*100,'public_manifest_config':True}
+        receipt.update(changes)
+        return propose(raw,expected or image,self.next,manifest,receipt)
+    def test_inconsistent_receipt(self):
+        for key,bad in [('config','sha256:'+'8'*64),('manifest','sha256:'+'8'*64),('arch','arm64'),
+                        ('image','elsewhere/foo'),('release','old'),('compressed_bytes',1),('layers',5),
+                        ('run',False),('commit','xyz'),('public_manifest_config',False)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.patch(**{key:bad})
     def test_other_digest(self):
         with self.assertRaises(ValueError):self.patch('sha256:'+'0'*64)
     def test_arm(self):
@@ -40,6 +53,9 @@ class Pins(unittest.TestCase):
             tree=Path(d)/'copy'
             shutil.copytree(ROOT,tree,ignore=shutil.ignore_patterns('.git','__pycache__','node_modules'))
             subprocess.run(['git','apply','-'],input=self.patch(),text=True,cwd=tree,check=True)
+            updated=json.loads((tree/'config/ha-base.json').read_bytes())
+            self.assertEqual(updated['release'],self.next)
+            subprocess.run(['python3','scripts/fetch-ha-base.py','--dry-run'],cwd=tree,check=True)
             pins=runpy.run_path(str(tree/'scripts/verify-adopted-image.py'))
             layers=self.doc['rootfs']['diff_ids']
             self.assertEqual(pins['BASE_CHAIN_ID'],pins['chain_id'](layers))
