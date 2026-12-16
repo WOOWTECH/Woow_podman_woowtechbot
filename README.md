@@ -1,6 +1,6 @@
 # woowtechbot for Podman
 
-這份候選套件是 `0.1.7-rc.33-1`，以 [HA rc.33 公開映像](docs/rc33-base.md) 為基底。安裝程式會核對發布摘要、架構與映像識別碼。以下實機紀錄沿用當時測試的版號。
+這份候選套件是 `0.1.7-rc.33-1`，以 [HA rc.33 公開映像](docs/rc33-base.md) 為基底。安裝時會核對發布紀錄、架構、映像識別碼與全部 38 層的雜湊及順序。以下實機紀錄沿用當時測試的版號。
 
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
