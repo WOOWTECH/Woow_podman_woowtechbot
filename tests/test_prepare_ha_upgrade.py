@@ -64,7 +64,27 @@ class Pins(unittest.TestCase):
         self.next=(ROOT/'VERSION').read_text().strip().rsplit('-',1)[0]
         for k in ['io.hass.version','org.opencontainers.image.version']:self.doc['config']['Labels'][k]=self.next
         with self.assertRaises(ValueError):self.patch()
+    def test_stable_release(self):
+        self.next='99.0.0'
+        for k in ('io.hass.version','org.opencontainers.image.version'):
+            self.doc['config']['Labels'][k]=self.next
+        self.verify_generated_patch()
+
+    def test_release_order(self):
+        order=runpy.run_path(str(ROOT / 'scripts/prepare-ha-upgrade.py'))['release_order']
+        for before,after in [('0.1.7-rc.9','0.1.7-rc.33'),('0.1.7-rc.999','0.1.7'),
+                             ('0.1.7','0.1.8-rc.1'),('0.1.8','0.1.10'),('0.2.1','1.0.0')]:
+            with self.subTest(before=before,after=after):
+                self.assertLess(order(before),order(after))
+        for bad in ('0.1.7-dev.207','0.1.7-rc.','0.1.7-test.1','0.1.7-1',
+                    '0.1.7+later','v0.1.7','0.01.7','0.1.7-rc.01','0.1.7\n'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                order(bad)
+
     def test_generate(self):
+        self.verify_generated_patch()
+
+    def verify_generated_patch(self):
         with tempfile.TemporaryDirectory() as d:
             tree=Path(d)/'copy'
             shutil.copytree(ROOT,tree,ignore=shutil.ignore_patterns('.git','__pycache__','node_modules'))

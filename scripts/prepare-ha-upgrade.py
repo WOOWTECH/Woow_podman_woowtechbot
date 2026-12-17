@@ -11,6 +11,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 
+
+def release_order(version):
+    """Order stable versions after all RCs of the same three-part release."""
+    number = r'(0|[1-9][0-9]*)'
+    match = re.fullmatch(rf'{number}\.{number}\.{number}(?:-rc\.{number})?', version)
+    if not match:
+        raise ValueError('expected a stable HA release or release candidate')
+    major, minor, patch, rc = match.groups()
+    return int(major), int(minor), int(patch), rc is None, int(rc or 0)
+
+
 def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
     image = 'sha256:' + hashlib.sha256(raw).hexdigest()
     if image != expected:
@@ -64,12 +75,7 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
         raise ValueError('release receipt and manifest do not match')
     version = (root / 'VERSION').read_text().strip()
     old = version.rsplit('-', 1)[0]
-    def order(v):
-        m = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)-rc\.(\d+)', v)
-        if not m:
-            raise ValueError('expected a versioned HA release candidate')
-        return tuple(map(int, m.groups()))
-    if order(release) <= order(old):
+    if release_order(release) <= release_order(old):
         raise ValueError('not an upgrade')
     verify = runpy.run_path(str(root / 'scripts/verify-adopted-image.py'))
     before = verify['BASE_IMAGE']
