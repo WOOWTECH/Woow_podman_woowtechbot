@@ -3,6 +3,7 @@
 They make what `podman image inspect` and `podman cp CONTAINER:DIR -` print for a prebuilt image,
 from the pinned base layers in tests/fixtures/base-ha-layers.txt and from the files of this checkout.
 """
+import hashlib
 import importlib.util
 import io
 import tarfile
@@ -32,8 +33,11 @@ def base_layers():
 def inspect_documents(base_image, version=VERSION, image_id=IMAGE_ID):
     """What `podman image inspect <id>` prints for an image this checkout would have built."""
     layers = base_layers() + ['sha256:' + format(n, '064x') for n in range(1, 5)]
+    core_labels = {}
+    if load_verifier().CORE_SHA256:
+        core_labels['io.woowtech.core.sha256'] = hashlib.sha256((REPO / 'config/core.lock.json').read_bytes()).hexdigest()
     return [{'Id': image_id, 'Os': 'linux', 'Architecture': 'amd64',
-             'Config': {'Labels': {'io.woowtech.app': 'woowtechbot',
+             'Config': {'Labels': {**core_labels, 'io.woowtech.app': 'woowtechbot',
                                    'org.opencontainers.image.version': version,
                                    'io.woowtech.base-image': base_image},
                         'Entrypoint': ['/usr/bin/tini', '-s', '--'],

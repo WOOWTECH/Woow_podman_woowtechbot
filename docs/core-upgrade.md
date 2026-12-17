@@ -11,7 +11,7 @@ for the new HA layer chain, native runtime and package version. Missing labels,
 a mismatched source lock and reused layers stop the update. Review that diff before
 building. Never substitute example digests or a mutable tag.
 
-For the current 0.1.169 base the legacy runtime stays in place. The 0.1.207 path
+Package 0.1.7-1 pins the HA 0.1.7 amd64 image with core 0.1.207. This release
 uses the verified native Linux amd64 CLI from scripts/native/release.json and an
 isolated ACP initialize probe. The optional offline archive for this version is the
 pinned tar.gz. A fresh Google sign-in may be required.

@@ -1,16 +1,16 @@
 # woowtechbot for Podman
 
-這份候選套件是 `0.1.7-rc.33-1`，以 [HA rc.33 公開映像](docs/rc33-base.md) 為基底。安裝時會核對發布紀錄、架構、映像識別碼與全部 38 層的雜湊及順序。以下實機紀錄沿用當時測試的版號。
+套件 `0.1.7-1` 使用 [HA 0.1.7 的固定映像](config/ha-base.json) 和 [0.1.207 共用核心](config/core.lock.json)。安裝時核對發布紀錄、架構、映像識別碼與全部 41 層的雜湊及順序。實機紀錄保留當時測試的版號。
 
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
-> **狀態：正式主機自 2026-12-06 起執行 `0.1.7-rc.31-2`（[部署紀錄](docs/validation/podman-rc31-2-deployed-20261206.json)），核心與兩個對外網址已在實機上驗證。** 較早版本驗過的項目：Pixel Tablet 的手機 App 配對、聊天、附件上下傳與背景通知（2026-11-24）；測試模式 Email 登入（2026-11-25）；冷備份與還原、真模型長回覆、POCO 手機的完成推播送達與點擊返回對話、正式模式的登入信寄達但沒有在時效內驗碼（2026-11-26）；正式資料匯入臨時資料卷並離線啟動（2026-11-30）。還沒驗的項目見[2026-11-30 的現況與剩餘驗收](docs/validation/podman-current-status-20261130.md)。Podman 衍生映像尚未推送 registry。
+> **狀態：正式主機自 2026-12-06 起執行 `0.1.7-rc.31-2`（[部署紀錄](docs/validation/podman-rc31-2-deployed-20261206.json)），核心與兩個對外網址已在實機上驗證。** 較早版本驗過的項目：Pixel Tablet 的手機 App 配對、聊天、附件上下傳與背景通知（2026-11-24）；測試模式 Email 登入（2026-11-25）；冷備份與還原、真模型長回覆、POCO 手機的完成推播送達與點擊返回對話、正式模式的登入信寄達但沒有在時效內驗碼（2026-11-26）；正式資料匯入臨時資料卷並離線啟動（2026-11-30）。還沒驗的項目見[2026-11-30 的現況與剩餘驗收](docs/validation/podman-current-status-20261130.md)。
 
 2026-11-26 的 [HA／Podman 雙邊實測對照](docs/validation/podman-ha-parity-20261126.json) 記錄 Podman 30 輪真模型、公開附件與發布頁、配對碼與 QR 解碼，以及重啟和冷還原後的原 bot 回覆；也逐項標明仍需上游代寄服務、Cockpit 管理員瀏覽器或平板實體操作的驗收。
 
 ## 它怎麼運作
 
-Podman 版直接執行 HA 外掛 rc.33 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
+Podman 版直接執行 HA 外掛 0.1.7 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
 2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
@@ -21,7 +21,7 @@ Podman 版直接執行 HA 外掛 rc.33 的映像（以 `scripts/common.sh` 的�
 
 - x86_64 主機（映像只有 amd64）、rootless Podman 4.9 以上（Ubuntu 24.04）、systemd user 與 linger。
 - 映像約 6.6 GiB，資料建議至少留 20 GB；容器預設上限 4 GiB 記憶體、2 核。
-- [HA rc.33 基底與還原](docs/rc33-base.md)列出版本來源和復原程序。若已有對應基底，安裝時可沿用。
+- [升級前的備份與復原](docs/core-upgrade.md)說明資料格式限制。首次啟動 0.1.207 之前，請先停寫、另存冷備份，並在隔離環境以原版實測還原。
 
 ## 安裝
 
@@ -169,9 +169,9 @@ podman exec --user maus -e HOME=/data woowtechbot openmausbot access remove 信�
 
 ## Google Gemini（Antigravity）
 
-首次建構 Podman 映像時，安裝程式會從 Google 下載與此版本應用程式相容的 Antigravity ACP 執行環境，核對固定大小與 SHA-256 後放入映像；建構本身仍不連網。下載約 337 MB，解壓後約 1.06 GB，建構暫存與映像都需要額外空間。下載或校驗失敗時，安裝會停止，不會套用不完整的映像。新建映像先以無網路、無帳號資料的暫存容器確認 ACP 初始化，再更新映像標籤；檢查不通過時保留原有標籤。
+首次建構 Podman 映像時，安裝程式會從 Google 下載與此版本應用程式相容的 Antigravity ACP 執行環境，核對封存檔大小與 SHA-512、解壓後的 SHA-256 後放入映像；建構本身仍不連網。下載約 126 MB，解壓後約 355 MB，建構暫存與映像都需要額外空間。下載或校驗失敗時，安裝會停止，不會套用不完整的映像。新建映像先以無網路、無帳號資料的暫存容器確認 ACP 初始化，再更新映像標籤；檢查不通過時保留原有標籤。
 
-如果主機無法連到 Google，可以先從官方來源取得與本版相符的封存檔，再執行 `WTB_ANTIGRAVITY_ARCHIVE=/path/to/archive.zip scripts/install.sh`；安裝程式仍會核對完全相同的大小與 SHA-256。建構前會檢查暫存目錄及 Podman 映像儲存位置的可用空間；同一個檔案系統會合併估算。未來更新基底時，需同步核對應用程式內的版本固定值及預裝檔案，再重新驗收。
+如果主機無法連到 Google，可以先從官方來源取得與本版相符的封存檔，再執行 `WTB_ANTIGRAVITY_ARCHIVE=/path/to/archive.tar.gz scripts/install.sh`；安裝程式仍會核對完全相同的大小、SHA-512 與解壓後的 SHA-256。建構前會檢查暫存目錄及 Podman 映像儲存位置的可用空間；同一個檔案系統會合併估算。未來更新基底時，需同步核對應用程式內的版本固定值及預裝檔案，再重新驗收。
 
 安裝程式會在主機私有狀態目錄依映像 ID 保存驗證紀錄，重跑時先核對紀錄再讀取設定用的 secrets。若同名映像是從其他地方匯入，沒有這台主機的紀錄，需以 `scripts/install.sh --rebuild` 重新建構及驗證，或以 `--adopt-image` 核對現成映像（見「採用現成映像」）；舊版回復仍須保留對應的映像與 checkout。此紀錄防止誤用未驗證映像，不能防止同一主機使用者自行修改本機程式及容器儲存。
 
@@ -192,11 +192,11 @@ scripts/install.sh --adopt-image ghcr.io/<組織>/woowtechbot-podman@sha256:<摘
 採用不會相信這個映像。在這台主機上，安裝程式先在不執行映像內任何程式的情況下核對：
 
 - 標籤與設定：應用程式名稱、版本（必須等於這個 checkout 的 `VERSION`）、基底映像、平台 linux/amd64，啟動命令與 `PATH` 必須和 `image/Containerfile` 一致；
-- 基底：映像最前面的 87 層必須與固定的基底映像（`scripts/common.sh` 的 `WTB_BASE_IMAGE`）完全相同，之後至少再多一層；
-- Google 的兩個檔案：目錄裡只能有這兩個一般檔案，大小與 SHA-256 必須等於固定值（和 `image/Containerfile` 檢查的同一組），屬於 root，其他人不可寫、沒有 setuid；
+- 基底：映像最前面的 41 層必須與固定的基底映像（`scripts/common.sh` 的 `WTB_BASE_IMAGE`）完全相同，之後至少再多一層；
+- Google CLI 與版本紀錄：目錄裡只能有這兩個一般檔案，大小與 SHA-256 必須等於固定值（和 `image/Containerfile` 檢查的同一組），屬於 root，其他人不可寫、沒有 setuid；
 - Podman 外殼檔案（`image/rootfs/opt/woowtechbot-podman`）：必須與這個 checkout 逐位元組相同，不能多也不能少。
 
-全部相符後，才在無網路、唯讀的暫存容器裡做和建構相同的 ACP 初始化檢查（確認是 1.4.3）。這一關也通過，才寫驗證紀錄、更新版本標籤；其後照常檢查設定，並以映像 ID 重新產生服務單元。任何一步失敗，標籤、驗證紀錄與已安裝的服務單元都維持原狀；已拉下的映像留在本機，不要時用 `podman rmi` 移除。採用的就是目前已在執行的那一份時，單元檔不變，不會重啟。`--dry-run` 只列出會做的事，不拉取也不核對。`--adopt-image` 和 `--rebuild` 不能同時使用。
+全部相符後，才在無網路、唯讀的暫存容器裡做和建構相同的 ACP 初始化檢查（確認是 1.5.32）。這一關也通過，才寫驗證紀錄、更新版本標籤；其後照常檢查設定，並以映像 ID 重新產生服務單元。任何一步失敗，標籤、驗證紀錄與已安裝的服務單元都維持原狀；已拉下的映像留在本機，不要時用 `podman rmi` 移除。採用的就是目前已在執行的那一份時，單元檔不變，不會重啟。`--dry-run` 只列出會做的事，不拉取也不核對。`--adopt-image` 和 `--rebuild` 不能同時使用。
 
 這些核對證明 Google 的檔案、Podman 外殼和基底層是對的，但不是整個映像每個位元組的證明；要確定與建置主機驗證過的那一份完全相同，請用摘要。維護者改了固定值（Google 版本、基底）之後，`tests/test_verify_adopted_image.py` 會提醒同步 `scripts/verify-adopted-image.py`；`tests/adopt-image-fixtures.sh` 可以拿一個本機映像與它的竄改版實測一遍。
 

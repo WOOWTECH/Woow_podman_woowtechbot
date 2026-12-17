@@ -16,7 +16,7 @@ URL = 'https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.4.3-
 SHA256 = '0634ce5306ba92c932945455e7a83fda78e2d99c33fa8aa6ee0566206a382714'
 ARCHIVE_BYTES = 336846435
 MEMBERS = {'agy_acp_server.par': 927707135, 'localharness_external': 133926136}
-CORE_SHA256 = ''
+CORE_SHA256 = 'f216066d6f84670a988a3e0d84c4767e5e11a9b3bbd0180b8f06fe697103848c'
 if CORE_SHA256:
     root = Path(__file__).resolve().parents[1]
     raw = (root / 'config/core.lock.json').read_bytes()
@@ -94,7 +94,7 @@ def extract(archive, destination, members):
 
 def main():
     if len(sys.argv) not in (3, 5) or (len(sys.argv) == 5 and sys.argv[3] != '--archive'):
-        raise SystemExit('usage: prepare-antigravity.py EMPTY_BUILD_CONTEXT PODMAN_GRAPH_ROOT [--archive ZIP]')
+        raise SystemExit('usage: prepare-antigravity.py EMPTY_BUILD_CONTEXT PODMAN_GRAPH_ROOT [--archive ARCHIVE]')
     context = Path(sys.argv[1])
     if context.is_symlink() or not context.is_dir() or any(context.iterdir()):
         raise SystemExit('build context must be an existing empty directory')
