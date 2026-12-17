@@ -4,7 +4,7 @@ name: backup round trip
 # ubuntu-24.04 has the same podman as the hosts this package targets (4.9.3).
 on:
   push:
-    branches: [main]
+    branches: [test/woowtechbot-207-roundtrip-20261217]
     paths:
       - "scripts/**"
       - "cockpit/**"
@@ -29,7 +29,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
       - name: Install podman and age
         run: |
           sudo apt-get update
