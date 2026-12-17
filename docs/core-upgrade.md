@@ -18,3 +18,9 @@ pinned tar.gz. A fresh Google sign-in may be required.
 
 Before first start on 0.1.207, stop writes and verify an independent backup and a
 restore with the old version. Format 2 workspaces require that restore to roll back.
+
+To test on a disposable amd64 runner, import a locally built development image
+into rootless Podman and run `python3 -B scripts/test-local-core.py "$CONFIG_ID"`.
+It verifies the source labels, builds without a network from the loaded base,
+checks the derivative layer chain, initializes the native CLI and validates settings.
+The trial does not write a release receipt or change any installed image tag.

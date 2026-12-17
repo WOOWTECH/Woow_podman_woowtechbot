@@ -98,11 +98,19 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
             ('verified-ha-import:'+old, 'verified-ha-import:'+release)]),
         fixture:'# Pinned HA '+release+' rootfs diff ids for '+image+'\n'+'\n'.join(layers)+'\n'
     }
+    apply_runtime(docs, root, verify, core_id, native)
+    return ''.join(''.join(unified_diff((root / path).read_text().splitlines(True), text.splitlines(True),
+                                     fromfile='a/'+path,tofile='b/'+path)) for path,text in docs.items())
+
+def apply_runtime(docs, root, verify, core_id, native):
     # Change the runtime and its verification together with the approved HA base.
     marker = 'CORE_SHA256 = ' + repr(verify['CORE_SHA256'])
     for path in ('scripts/prepare-antigravity.py', 'scripts/verify-adopted-image.py'):
         new = 'CORE_SHA256 = ' + repr(core_id)
-        docs[path] = (docs.get(path) or change(path, [(marker, new)])).replace(marker, new)
+        source = docs[path] if path in docs else (root / path).read_text()
+        if source.count(marker) != 1:
+            raise ValueError('unexpected native runtime pin in ' + path)
+        docs[path] = source.replace(marker, new)
     text = docs['image/Containerfile']
     def section(first, last, replacement):
         nonlocal text
@@ -119,8 +127,7 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
             ''.join(f"    printf '%s\\n' '{pin['sha256']}  {dest}/{n}' | sha256sum -c - && \\\n"
                     for n, pin in native.items()))
     docs['image/Containerfile'] = text
-    return ''.join(''.join(unified_diff((root / path).read_text().splitlines(True), text.splitlines(True),
-                                     fromfile='a/'+path,tofile='b/'+path)) for path,text in docs.items())
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
