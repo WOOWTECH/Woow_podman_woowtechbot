@@ -1,0 +1,97 @@
+name: Verify Podman 0.1.7-1 layer receipts
+on:
+  push:
+    branches: [build/woowtechbot-017-1-oci]
+permissions:
+  contents: read
+jobs:
+  approved-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 996b39e4aefaa56dfa34448a88fd4404e9e22c1e
+      - name: Install rootless Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman --version
+      - name: Pull the pinned HA digest and build the Podman image offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$PWD"
+          source scripts/common.sh
+          python3 scripts/fetch-ha-base.py
+          podman image exists "$WTB_BASE_IMAGE"
+          python3 -I scripts/fetch-ha-base.py --verify-local
+          context=$(mktemp -d)
+          python3 scripts/prepare-antigravity.py "$context" "$(podman info --format '{{.Store.GraphRoot}}')"
+          podman build --pull=never --network=none -f image/Containerfile \
+            --build-context "antigravity=$context" --build-arg "BASE_IMAGE=$WTB_BASE_IMAGE" \
+            --build-arg "WTB_VERSION=$WTB_VERSION" --tag "$WTB_IMAGE" image
+          podman image inspect "$WTB_IMAGE" > "$RUNNER_TEMP/inspect.json"
+          python3 - "$RUNNER_TEMP/inspect.json" "$WTB_VERSION" "$WTB_BASE_IMAGE" <<'PYTHON'
+          import json, runpy, sys
+          with open(sys.argv[1]) as source:
+              docs = json.load(source)
+          runpy.run_path('scripts/verify-adopted-image.py')['check_config'](
+              docs, image_id=docs[0]['Id'].removeprefix('sha256:'), version=sys.argv[2], base_image=sys.argv[3])
+          PYTHON
+          podman run --rm --network=none --read-only --user maus --tmpfs /tmp:rw,mode=1777,size=1g \
+            --entrypoint node "$WTB_IMAGE" /opt/woowtechbot-podman/antigravity-check.cjs
+          podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+            --env-file config/woowtechbot.env.example "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
+
+      - name: Record the verified OCI configuration and headers without file payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$PWD"
+          source scripts/common.sh
+          podman save --format oci-dir -o "$RUNNER_TEMP/oci" "$WTB_IMAGE"
+          cd "$RUNNER_TEMP"
+          python3 - <<'PYTHON'
+          import gzip, hashlib, io, json, tarfile
+          from pathlib import Path
+          root = Path('oci')
+          out = Path('receipt')
+          out.mkdir()
+          def blob(desc):
+              alg, digest = desc['digest'].split(':')
+              assert alg == 'sha256'
+              data = (root / 'blobs' / alg / digest).read_bytes()
+              assert hashlib.sha256(data).hexdigest() == digest
+              return data
+          manifest = json.loads(blob(json.loads((root / 'index.json').read_text())['manifests'][0]))
+          raw = blob(manifest['config'])
+          config = json.loads(raw)
+          assert config['config']['Labels']['org.opencontainers.image.version'] == '0.1.7-1'
+          assert len(config['rootfs']['diff_ids']) == len(manifest['layers']) > 41
+          (out / 'config.json').write_bytes(raw)
+          for i, layer in enumerate(manifest['layers'][41:], 41):
+              raw = blob(layer)
+              if raw[:2] == bytes.fromhex('1f8b'):
+                  raw = gzip.decompress(raw)
+              assert 'sha256:' + hashlib.sha256(raw).hexdigest() == config['rootfs']['diff_ids'][i]
+              headers = bytearray(raw)
+              with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
+                  for item in archive:
+                      assert item.isfile() or item.isdir()
+                      assert not item.sparse and not item.name.startswith('/') and '..' not in item.name.split('/')
+                      if item.size:
+                          assert item.name.startswith(('opt/woowtechbot-podman/', 'opt/woowtechbot-antigravity/'))
+                          headers[item.offset_data:item.offset_data+item.size] = bytes(item.size)
+              packed = gzip.compress(headers, compresslevel=1)
+              assert len(packed) < 2 * 1024**2
+              (out / f'{i}.headers.gz').write_bytes(packed)
+              print('Verified header-only receipt', i, len(packed))
+          PYTHON
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: podman-oci-receipt
+          path: ${{ runner.temp }}/receipt/
+          if-no-files-found: error
+          retention-days: 1
