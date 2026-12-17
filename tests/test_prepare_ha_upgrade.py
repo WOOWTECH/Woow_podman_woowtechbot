@@ -70,6 +70,17 @@ class Pins(unittest.TestCase):
             self.doc['config']['Labels'][k]=self.next
         self.verify_generated_patch()
 
+    def test_local_trial(self):
+        verify=runpy.run_path(str(ROOT / 'scripts/test-local-core.py'))['check_trial_version']
+        def trial(version, requested=None, oci=None):
+            return verify({'io.hass.version':version,'org.opencontainers.image.version':oci or version},requested)
+        self.assertEqual(trial('0.1.7-dev.207'),'0.1.7-dev.207-trial')
+        self.assertEqual(trial('0.1.7','0.1.7'),'0.1.7-trial')
+        for args in [('0.1.7',),('0.1.7','0.1.6'),('0.1.7','0.1.7','0.1.6'),
+                     ('0.1.7-rc.1','0.1.7-rc.1'),('latest','latest')]:
+            with self.subTest(case=args), self.assertRaises(ValueError):
+                trial(*args)
+
     def test_release_order(self):
         order=runpy.run_path(str(ROOT / 'scripts/prepare-ha-upgrade.py'))['release_order']
         for before,after in [('0.1.7-rc.9','0.1.7-rc.33'),('0.1.7-rc.999','0.1.7'),

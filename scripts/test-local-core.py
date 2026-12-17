@@ -1,4 +1,5 @@
-"""Exercise an unpublished HA development image in disposable, rootless Podman storage."""
+"""Exercise an unpublished HA trial image in disposable, rootless Podman storage."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -22,7 +23,18 @@ def inspect(ref):
     return image
 
 
-def trial(config_id, work):
+def check_trial_version(labels, expected):
+    version = labels['io.hass.version']
+    check(labels.get('org.opencontainers.image.version') == version, 'HA and OCI versions differ')
+    if expected is None:
+        check(re.fullmatch(r'\d+\.\d+\.\d+-dev\.\d+', version), 'trial requires a development image')
+    else:
+        check(re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', expected) and version == expected,
+              'trial requires the exact unreleased stable version')
+    return version + '-trial'
+
+
+def trial(config_id, work, expected):
     check(re.fullmatch(r'sha256:[0-9a-f]{64}', config_id), 'expected a local config ID')
     base = inspect(config_id)
     check(base['Id'].removeprefix('sha256:') == config_id[7:] and base['Architecture'] == 'amd64'
@@ -36,9 +48,7 @@ def trial(config_id, work):
                        'io.woowtech.core.version': lock['upstream_version'],
                        'io.woowtech.core.revision': lock['upstream_commit']}.items():
         check(labels.get(key) == value, 'unexpected label ' + key)
-    version = labels['io.hass.version']
-    check(re.fullmatch(r'\d+\.\d+\.\d+-dev\.\d+', version), 'trial requires a development image')
-    version += '-trial'
+    version = check_trial_version(labels, expected)
     layers = base['RootFS']['Layers']
     check(layers and all(re.fullmatch('sha256:[a-f0-9]{64}', v) for v in layers), 'invalid layer list')
     for sub in ['config', 'image', 'scripts']:
@@ -71,11 +81,15 @@ def trial(config_id, work):
     sp.run(run + ['--tmpfs', '/run/woowtechbot:rw,mode=0700,size=1m', '--env-file',
                   str(ROOT / 'config/woowtechbot.env.example'), image, 'node',
                   '/opt/woowtechbot-podman/entry.cjs', '--check'], check=True)
-    print(json.dumps(dict(trial=True, image=image, base=config_id, core=core_id, layers=len(layers))))
+    print(json.dumps(dict(trial=True, version=version, image=image, base=config_id, core=core_id, layers=len(layers))))
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('config_id')
+    parser.add_argument('--preview-version', help='require this exact stable version in a disposable build')
+    args = parser.parse_args()
     check(sp.check_output(['podman', 'info', '--format', '{{.Host.Security.Rootless}}']).strip()
           == b'true', 'rootless Podman required')
     with tempfile.TemporaryDirectory(prefix='woowtechbot-trial-') as directory:
-        trial(sys.argv[1], Path(directory))
+        trial(args.config_id, Path(directory), args.preview_version)
