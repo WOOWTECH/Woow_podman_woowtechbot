@@ -6,10 +6,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const binary = '/opt/woowtechbot-antigravity/agy_acp_server.par';
+const root = '/opt/woowtechbot-antigravity';
+const native = fs.existsSync(root + '/release.json');
+const release = native ? JSON.parse(fs.readFileSync(root + '/release.json', 'utf8')) : null;
+const binary = native ? root + '/antigravity' : '/opt/woowtechbot-antigravity/agy_acp_server.par';
 const harness = '/opt/woowtechbot-antigravity/localharness_external';
 try {
-  for (const file of [binary, harness]) {
+  for (const file of (native ? [binary] : [binary, harness])) {
     if (!fs.statSync(file).isFile()) throw new Error('not a regular file');
     fs.accessSync(file, fs.constants.X_OK);
   }
@@ -19,10 +22,11 @@ try {
 }
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wtb-antigravity-check-'));
 let settled = false, ok = false, buffer = '';
-const child = spawn(binary, ['--uid='], {
+const child = spawn(binary, native ? ['acp', '--gemini-dir', temp, '--app-data-dir', 'antigravity-acp'] : ['--uid='], {
   cwd: temp,
   env: { PATH: process.env.PATH, HOME: temp, TMPDIR: temp, GEMINI_HOME: temp,
-    AGY_ACP_FORCE_FILE_STORAGE: '1', ANTIGRAVITY_HARNESS_PATH: harness, PYTHONUNBUFFERED: '1' },
+    AGY_ACP_FORCE_FILE_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 0', ANTIGRAVITY_HARNESS_PATH: harness, PYTHONUNBUFFERED: '1' },
   stdio: ['pipe', 'pipe', 'ignore'],
 });
 const timer = setTimeout(() => finish(false), 90000);
@@ -52,7 +56,10 @@ child.stdout.on('data', chunk => {
     const result = frame.result;
     const advertised = value => value === true || (value && typeof value === 'object' && !Array.isArray(value));
     const version = String(result?.agentInfo?.version ?? '').replace(/^agy_acp_server_/, '');
-    const valid = result?.protocolVersion === 1 && ['antigravity-acp', 'Google Antigravity'].includes(result?.agentInfo?.name)
+    const valid = native ? result?.protocolVersion === 1 && result?.agentInfo?.name === 'Antigravity ACP Server'
+      && version.replace(/^v/, '') === release.version
+      && result?.authMethods?.some(method => method?.id === 'oauth-personal')
+      : result?.protocolVersion === 1 && ['antigravity-acp', 'Google Antigravity'].includes(result?.agentInfo?.name)
       && version === '1.4.3' && result?.agentCapabilities?.loadSession === true
       && advertised(result?.agentCapabilities?.sessionCapabilities?.resume)
       && advertised(result?.agentCapabilities?.auth?.logout)
@@ -64,7 +71,7 @@ child.on('close', () => {
   clearTimeout(timer);
   if (forceTimer) clearTimeout(forceTimer);
   try { fs.rmSync(temp, { recursive: true, force: true }); } catch { ok = false; }
-  console.log(ok ? 'Antigravity ACP 1.4.3 initialize OK' : 'Antigravity ACP initialize failed');
+  console.log(ok ? 'Antigravity ACP ' + (native ? release.version : '1.4.3') + ' initialize OK' : 'Antigravity ACP initialize failed');
   process.exitCode = ok ? 0 : 1;
 });
 child.stdin.on('error', () => finish(false));

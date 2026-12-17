@@ -17,6 +17,22 @@ class Pins(unittest.TestCase):
             'Labels':{'io.hass.type':'addon','io.hass.name':'woowtechbot','io.hass.arch':'amd64',
                       'io.hass.version':self.next,'org.opencontainers.image.version':self.next}},
             'rootfs':{'type':'layers','diff_ids':['sha256:'+v*64 for v in '012']}}
+        raw = (ROOT/'config/core.lock.json').read_bytes()
+        core = json.loads(raw)
+        self.doc['config']['Labels'].update({'io.woowtech.core.sha256':hashlib.sha256(raw).hexdigest(),
+            'io.woowtech.core.version':core['upstream_version'],
+            'io.woowtech.core.revision':core['upstream_commit'],
+            'org.opencontainers.image.revision':'1'*40})
+    def test_mixed_core(self):
+        labels = self.doc['config']['Labels']
+        for name in list(labels):
+            if 'core.' in name or name.endswith('.revision'):
+                old = labels.pop(name)
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    self.patch()
+                labels[name] = old
+        with self.assertRaises(ValueError):
+            self.patch(commit='f'*40)
     def patch(self,expected=None,**changes):
         raw=json.dumps(self.doc).encode()
         image='sha256:'+hashlib.sha256(raw).hexdigest()
@@ -57,6 +73,15 @@ class Pins(unittest.TestCase):
             self.assertEqual(updated['release'],self.next)
             subprocess.run(['python3','scripts/fetch-ha-base.py','--dry-run'],cwd=tree,check=True)
             pins=runpy.run_path(str(tree/'scripts/verify-adopted-image.py'))
+            runtime=runpy.run_path(str(tree/'scripts/prepare-antigravity.py'))
+            self.assertEqual(pins['CORE_SHA256'], self.doc['config']['Labels']['io.woowtech.core.sha256'])
+            self.assertEqual(runtime['CORE_SHA256'], pins['CORE_SHA256'])
+            self.assertEqual(set(pins['RUNTIME_FILES']), {'antigravity','release.json'})
+            dockerfile=(tree/'image/Containerfile').read_text()
+            self.assertNotIn('agy_acp_server.par',dockerfile)
+            for name, (size, digest) in pins['RUNTIME_FILES'].items():
+                self.assertEqual(size,runtime['MEMBERS'][name])
+                self.assertIn(digest+'  /opt/woowtechbot-antigravity/'+name,dockerfile)
             layers=self.doc['rootfs']['diff_ids']
             self.assertEqual(pins['BASE_CHAIN_ID'],pins['chain_id'](layers))
             self.assertEqual(pins['BASE_LAYER_COUNT'],len(layers))

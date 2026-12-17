@@ -6,6 +6,7 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ARG WTB_VERSION
 ARG BASE_IMAGE
+# runtime files
 COPY --from=antigravity /runtime/agy_acp_server.par /opt/woowtechbot-antigravity/agy_acp_server.par
 COPY --from=antigravity /runtime/localharness_external /opt/woowtechbot-antigravity/localharness_external
 COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
@@ -17,6 +18,7 @@ RUN test "$BASE_IMAGE" = 'sha256:d66aa3d7733310f08fe351daf82e14e046a1a1c87bcf2f4
     test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
     chmod 0755 /opt/woowtechbot-antigravity && \
     test "$(find /opt/woowtechbot-antigravity -mindepth 1 -maxdepth 1 | wc -l)" -eq 2 && \
+# runtime checks
     test -x /opt/woowtechbot-antigravity/agy_acp_server.par && \
     test -x /opt/woowtechbot-antigravity/localharness_external && \
     test ! -L /opt/woowtechbot-antigravity/agy_acp_server.par && test ! -L /opt/woowtechbot-antigravity/localharness_external && \

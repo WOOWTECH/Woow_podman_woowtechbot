@@ -352,7 +352,8 @@ class StayInStepWithTheRest(unittest.TestCase):
 
     def test_directories_are_the_ones_the_containerfile_fills(self):
         text = self.containerfile()
-        self.assertIn(f'/opt/{module.RUNTIME_DIR}/agy_acp_server.par', text)
+        for name in module.RUNTIME_FILES:
+            self.assertIn(f'/opt/{module.RUNTIME_DIR}/{name}', text)
         self.assertIn(f'COPY rootfs/opt/{module.WRAPPER_DIR}/ /opt/{module.WRAPPER_DIR}/', text)
 
     def test_labels_are_the_ones_the_containerfile_sets(self):

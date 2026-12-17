@@ -39,6 +39,13 @@ RUNTIME_FILES = {
     'agy_acp_server.par': (927707135, '7e06ec4aab6dcff53911a16c124692bc95c8848b2a1fd3220be6f67dbe7efafb'),
     'localharness_external': (133926136, '55b2d1d8206d3f38353cdba3c5c5d087cd718241b90500bce4f8009f64495285'),
 }
+CORE_SHA256 = ''
+if CORE_SHA256:
+    raw = (Path(__file__).resolve().parents[1] / 'config/core.lock.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CORE_SHA256:
+        raise ValueError('unexpected core lock')
+    core = json.loads(raw)
+    RUNTIME_FILES = {n: (row['bytes'], row['sha256']) for n, row in core['native_amd64'].items()}
 RUNTIME_PATH = '/opt/woowtechbot-antigravity'
 WRAPPER_DIR = 'woowtechbot-podman'
 
@@ -98,6 +105,8 @@ def check_config(documents, *, image_id, version, base_image):
                           ('io.woowtech.base-image', base_image)):
         if labels.get(key) != expected:
             raise VerifyError(f'label {key} is {_safe(labels.get(key))!r}, expected {_safe(expected)!r}')
+    if CORE_SHA256 and labels.get('io.woowtech.core.sha256') != CORE_SHA256:
+        raise VerifyError('unexpected application core')
     for key, expected in (('Entrypoint', ENTRYPOINT), ('Cmd', CMD), ('User', USER)):
         if config.get(key) != expected:
             raise VerifyError(f'{key} is {_safe(config.get(key))}, expected {expected}')
@@ -148,7 +157,7 @@ def _check_member(archive, entry, top, files, dirs, executable, seen):
     expected_size, expected_hash = files[rel]
     if entry.size != expected_size:
         raise VerifyError(f'{_safe(rel)}: size {entry.size} differs from the pinned {expected_size}')
-    _check_permissions(entry, executable)
+    _check_permissions(entry, executable and rel != 'release.json')
     digest = hashlib.sha256()
     source = archive.extractfile(entry)
     remaining = entry.size
