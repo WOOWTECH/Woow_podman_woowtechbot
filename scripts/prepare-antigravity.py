@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Prepare Google's pinned ACP runtime in an isolated build context."""
 import hashlib
+import json
+import runpy
 import os
 from pathlib import Path
 import shutil
@@ -14,6 +16,21 @@ URL = 'https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.4.3-
 SHA256 = '0634ce5306ba92c932945455e7a83fda78e2d99c33fa8aa6ee0566206a382714'
 ARCHIVE_BYTES = 336846435
 MEMBERS = {'agy_acp_server.par': 927707135, 'localharness_external': 133926136}
+CORE_SHA256 = 'f216066d6f84670a988a3e0d84c4767e5e11a9b3bbd0180b8f06fe697103848c'
+if CORE_SHA256:
+    root = Path(__file__).resolve().parents[1]
+    raw = (root / 'config/core.lock.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CORE_SHA256:
+        raise ValueError('unexpected core lock')
+    core = json.loads(raw)
+    metadata = (root / 'scripts/native/release.json').read_bytes()
+    if hashlib.sha256(metadata).hexdigest() != core['runtime']['antigravity/release.json']:
+        raise ValueError('native metadata differs from the core')
+    native_lock = json.loads(metadata)
+    native_api = runpy.run_path(str(root / 'scripts/native/install.py'))
+    native_api['check'](native_lock)
+    MEMBERS = {n: row['bytes'] for n, row in core['native_amd64'].items()}
+    ARCHIVE_BYTES = native_lock['pin']['archiveBytes']
 MARGIN = 1024 * 1024 * 1024
 
 
@@ -77,13 +94,29 @@ def extract(archive, destination, members):
 
 def main():
     if len(sys.argv) not in (3, 5) or (len(sys.argv) == 5 and sys.argv[3] != '--archive'):
-        raise SystemExit('usage: prepare-antigravity.py EMPTY_BUILD_CONTEXT PODMAN_GRAPH_ROOT [--archive ZIP]')
+        raise SystemExit('usage: prepare-antigravity.py EMPTY_BUILD_CONTEXT PODMAN_GRAPH_ROOT [--archive ARCHIVE]')
     context = Path(sys.argv[1])
     if context.is_symlink() or not context.is_dir() or any(context.iterdir()):
         raise SystemExit('build context must be an existing empty directory')
     check_space(context, Path(sys.argv[2]))
     archive = context / 'download.zip'
     runtime = context / 'runtime'
+    if CORE_SHA256:
+        if len(sys.argv) == 5:
+            pin = native_lock['pin']
+            runtime.mkdir(mode=0o755)
+            native_api['unpack'](Path(sys.argv[4]), runtime, pin)
+            metadata_path = runtime / 'release.json'
+            metadata_path.write_text(json.dumps(pin, indent=2) + chr(10))
+            metadata_path.chmod(0o444)
+        else:
+            native_api['install'](native_lock, runtime)
+        for name, row in core['native_amd64'].items():
+            with (runtime / name).open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != row['sha256']:
+                    raise ValueError('native runtime content mismatch')
+        print('Verified native runtime', native_lock['pin']['version'])
+        return
     runtime.mkdir(mode=0o700)
     try:
         if len(sys.argv) == 5:

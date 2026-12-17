@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 import hashlib
+import io
+import json
+import tarfile
 import importlib.util
 import os
 import shutil
@@ -106,7 +109,8 @@ class PrepareAntigravity(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'graph'):
             module.check_space('context', 'graph', stat_fn=stat_fn, statvfs_fn=fs_fn)
 
-    def test_offline_archive_is_verified_and_preserved(self):
+    @patch.object(module, 'CORE_SHA256', '')
+    def test_legacy_offline_archive_is_verified_and_preserved(self):
         self.write_zip([('agy_acp_server.par', b'abc'), ('localharness_external', b'defg')])
         raw = self.archive.read_bytes()
         context = self.root / 'context'
@@ -121,7 +125,8 @@ class PrepareAntigravity(unittest.TestCase):
         self.assertEqual((context / 'runtime' / 'agy_acp_server.par').read_bytes(), b'abc')
         self.assertFalse((context / 'download.zip').exists())
 
-    def test_offline_archive_with_wrong_hash_is_rejected(self):
+    @patch.object(module, 'CORE_SHA256', '')
+    def test_legacy_offline_archive_with_wrong_hash_is_rejected(self):
         self.write_zip([('agy_acp_server.par', b'abc'), ('localharness_external', b'defg')])
         raw = self.archive.read_bytes()
         context = self.root / 'context'
@@ -134,6 +139,46 @@ class PrepareAntigravity(unittest.TestCase):
                 module.main()
         self.assertEqual(self.archive.read_bytes(), raw)
         self.assertFalse((context / 'download.zip').exists())
+
+    def native_archive(self, *, bad_hash=False, bad_content=False):
+        if not module.CORE_SHA256:
+            self.skipTest('legacy release without the native CLI')
+        raw = b'\x7fELF\x02\x01' + bytes(12) + b'\x3e\x00' + b'fixture'
+        path = self.root / 'native.tar.gz'
+        entry = tarfile.TarInfo('antigravity')
+        entry.size = len(raw)
+        with tarfile.open(path, 'w:gz') as archive:
+            archive.addfile(entry, io.BytesIO(raw))
+        saved = path.read_bytes()
+        pin = dict(module.native_lock['pin'], executableBytes=len(raw), archiveBytes=len(saved),
+                   sha512='0' * 128 if bad_hash else hashlib.sha512(saved).hexdigest())
+        metadata = (json.dumps(pin, indent=2) + '\n').encode()
+        payloads = {'antigravity': raw, 'release.json': metadata}
+        rows = {key: {'bytes': len(value), 'sha256': hashlib.sha256(value).hexdigest()}
+                for key, value in payloads.items()}
+        if bad_content:
+            rows['antigravity']['sha256'] = '0' * 64
+        args = ['prepare-antigravity.py', str(self.output), str(self.root), '--archive', str(path)]
+        with patch.object(sys, 'argv', args), patch.dict(module.native_lock, pin=pin), \
+             patch.dict(module.core, native_amd64=rows), \
+             patch.object(module.urllib.request, 'build_opener', side_effect=AssertionError('unexpected network')):
+            module.main()
+        self.assertEqual(path.read_bytes(), saved)
+        for name, want in payloads.items():
+            target = self.output / 'runtime' / name
+            self.assertEqual(target.read_bytes(), want)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o555 if name == 'antigravity' else 0o444)
+
+    def test_native_archive_offline(self):
+        self.native_archive()
+
+    def test_native_archive_rejects_wrong_hash(self):
+        with self.assertRaisesRegex(ValueError, 'SHA-512'):
+            self.native_archive(bad_hash=True)
+
+    def test_native_archive_checks_extracted_files(self):
+        with self.assertRaisesRegex(ValueError, 'native runtime content mismatch'):
+            self.native_archive(bad_content=True)
 
     def test_install_build_prepares_and_cleans_an_offline_context(self):
         repo = Path(__file__).resolve().parents[1]

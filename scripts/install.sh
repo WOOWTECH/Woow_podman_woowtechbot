@@ -57,7 +57,12 @@ dry=${QL_DRY_RUN:-0}
 # Use the cached config ID when available. A public base must match both pinned digests.
 wtb_pull_base() {
   local dir='' login graph free_kib
-  if podman image exists "$WTB_BASE_IMAGE"; then return 0; fi
+  if podman image exists "$WTB_BASE_IMAGE"; then
+    if [[ $WTB_BASE_IMAGE == sha256:* && $dry != 1 ]]; then
+      python3 -I "$REPO/scripts/fetch-ha-base.py" --verify-local || ql_die "cached HA base verification failed"
+    fi
+    return 0
+  fi
   if [[ $WTB_BASE_IMAGE == sha256:* ]]; then
     [[ $dry == 1 ]] && { ql_info "[dry-run] requires verified local image $WTB_BASE_IMAGE"; return 0; }
     python3 "$REPO/scripts/fetch-ha-base.py" || ql_die "could not verify the HA base, see docs/rc33-base.md"

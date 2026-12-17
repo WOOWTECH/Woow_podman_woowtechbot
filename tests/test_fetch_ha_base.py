@@ -4,12 +4,12 @@ root=Path(__file__).resolve().parents[1]
 target=runpy.run_path(str(root/'scripts/fetch-ha-base.py'))
 config='sha256:'+'1'*64
 dg='sha256:'+'a'*64
-receipt={'image':target['REPOSITORY'],'config':config,'manifest':dg,'release':'1.0-rc.1','arch':'amd64'}
+receipt={**json.loads((root/'config/ha-base.json').read_text()),'image':target['REPOSITORY'],'config':config,'manifest':dg,'release':'1.0-rc.1','arch':'amd64'}
 ref=receipt['image']+'@'+dg
 
 class Fetch(unittest.TestCase):
     def setUp(self):
-        self.doc={'Id':config[7:],'Os':'linux','Architecture':'amd64','RepoDigests':[ref]}
+        self.doc={'Id':config[7:],'Os':'linux','Architecture':'amd64','RepoDigests':[ref],'RootFS':{'Type':'layers','Layers':(root/'tests/fixtures/base-ha-layers.txt').read_text().splitlines()[1:]}}
         self.calls=[]
     def run_cmd(self,cmd,text):
         self.calls.append(cmd)

@@ -11,6 +11,17 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}')
 
+
+def release_order(version):
+    """Order stable versions after all RCs of the same three-part release."""
+    number = r'(0|[1-9][0-9]*)'
+    match = re.fullmatch(rf'{number}\.{number}\.{number}(?:-rc\.{number})?', version)
+    if not match:
+        raise ValueError('expected a stable HA release or release candidate')
+    major, minor, patch, rc = match.groups()
+    return int(major), int(minor), int(patch), rc is None, int(rc or 0)
+
+
 def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
     image = 'sha256:' + hashlib.sha256(raw).hexdigest()
     if image != expected:
@@ -24,6 +35,21 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
                        'io.hass.version':release,'org.opencontainers.image.version':release}.items():
         if labels.get(key) != value:
             raise ValueError('unexpected HA label ' + key)
+    raw_core = (root / 'config/core.lock.json').read_bytes()
+    core = json.loads(raw_core)
+    core_id = hashlib.sha256(raw_core).hexdigest()
+    for key, value in {'io.woowtech.core.sha256': core_id,
+                       'io.woowtech.core.version': core['upstream_version'],
+                       'io.woowtech.core.revision': core['upstream_commit'],
+                       'org.opencontainers.image.revision': receipt['commit']}.items():
+        if labels.get(key) != value:
+            raise ValueError('HA release does not match the selected source: ' + key)
+    native = core['native_amd64']
+    if set(native) != {'release.json', 'antigravity'}:
+        raise ValueError('unexpected native runtime files')
+    release_lock = (root / 'scripts/native/release.json').read_bytes()
+    if hashlib.sha256(release_lock).hexdigest() != core['runtime']['antigravity/release.json']:
+        raise ValueError('native release and source lock disagree')
     layers = doc['rootfs']['diff_ids']
     if (doc['rootfs']['type'] != 'layers' or not isinstance(layers, list) or not layers or
             not all(isinstance(v, str) and DIGEST.fullmatch(v) for v in layers)):
@@ -49,12 +75,7 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
         raise ValueError('release receipt and manifest do not match')
     version = (root / 'VERSION').read_text().strip()
     old = version.rsplit('-', 1)[0]
-    def order(v):
-        m = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)-rc\.(\d+)', v)
-        if not m:
-            raise ValueError('expected a versioned HA release candidate')
-        return tuple(map(int, m.groups()))
-    if order(release) <= order(old):
+    if release_order(release) <= release_order(old):
         raise ValueError('not an upgrade')
     verify = runpy.run_path(str(root / 'scripts/verify-adopted-image.py'))
     before = verify['BASE_IMAGE']
@@ -83,8 +104,36 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
             ('verified-ha-import:'+old, 'verified-ha-import:'+release)]),
         fixture:'# Pinned HA '+release+' rootfs diff ids for '+image+'\n'+'\n'.join(layers)+'\n'
     }
+    apply_runtime(docs, root, verify, core_id, native)
     return ''.join(''.join(unified_diff((root / path).read_text().splitlines(True), text.splitlines(True),
                                      fromfile='a/'+path,tofile='b/'+path)) for path,text in docs.items())
+
+def apply_runtime(docs, root, verify, core_id, native):
+    # Change the runtime and its verification together with the approved HA base.
+    marker = 'CORE_SHA256 = ' + repr(verify['CORE_SHA256'])
+    for path in ('scripts/prepare-antigravity.py', 'scripts/verify-adopted-image.py'):
+        new = 'CORE_SHA256 = ' + repr(core_id)
+        source = docs[path] if path in docs else (root / path).read_text()
+        if source.count(marker) != 1:
+            raise ValueError('unexpected native runtime pin in ' + path)
+        docs[path] = source.replace(marker, new)
+    text = docs['image/Containerfile']
+    def section(first, last, replacement):
+        nonlocal text
+        if text.count(first) != 1 or text.count(last) != 1:
+            raise ValueError('unexpected runtime block')
+        i = text.index(first)
+        text = text[:i] + replacement + text[text.index(last, i):]
+    dest = '/opt/woowtechbot-antigravity'
+    section('# runtime files\n', 'COPY rootfs/',
+            '# runtime files\n' + ''.join(f'COPY --from=antigravity /runtime/{n} {dest}/{n}\n' for n in native))
+    section('# runtime checks\n', '    chmod 0644 /opt/woowtechbot-podman',
+            '# runtime checks\n' +
+            f'    test -x {dest}/antigravity && test ! -L {dest}/antigravity && test ! -L {dest}/release.json && \\\n' +
+            ''.join(f"    printf '%s\\n' '{pin['sha256']}  {dest}/{n}' | sha256sum -c - && \\\n"
+                    for n, pin in native.items()))
+    docs['image/Containerfile'] = text
+
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

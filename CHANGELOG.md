@@ -3,6 +3,13 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.7-1
+
+- Pin HA 0.1.7 and verify all 41 amd64 base layers against the release receipt.
+- Use application core 0.1.207 and the verified Linux amd64 Antigravity CLI 1.5.32.
+- Before upgrading, stop writes and test a cold restore with the previous version.
+  Rolling back a converted workspace requires that pre-upgrade backup.
+
 ## 0.1.7-rc.33-1 (candidate)
 
 - Use the public amd64 HA rc.33 release pinned by manifest, config and layer chain. Verify the image before building the local wrapper.

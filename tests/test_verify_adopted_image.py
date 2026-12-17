@@ -53,6 +53,19 @@ class ConfigChecks(unittest.TestCase):
     def test_accepts_the_image_this_checkout_would_build(self):
         self.check(documents())
 
+    def test_core_label_is_required_when_pinned(self):
+        if not module.CORE_SHA256:
+            self.skipTest('legacy release without a core pin')
+        for value in (None, '0' * 64):
+            docs = documents()
+            labels = docs[0]['Config']['Labels']
+            if value is None:
+                del labels['io.woowtech.core.sha256']
+            else:
+                labels['io.woowtech.core.sha256'] = value
+            with self.subTest(value=value), self.assertRaisesRegex(module.VerifyError, 'unexpected application core'):
+                self.check(docs)
+
     def test_rejects_every_mismatch(self):
         def edit(path, value):
             def apply(docs):
@@ -352,7 +365,8 @@ class StayInStepWithTheRest(unittest.TestCase):
 
     def test_directories_are_the_ones_the_containerfile_fills(self):
         text = self.containerfile()
-        self.assertIn(f'/opt/{module.RUNTIME_DIR}/agy_acp_server.par', text)
+        for name in module.RUNTIME_FILES:
+            self.assertIn(f'/opt/{module.RUNTIME_DIR}/{name}', text)
         self.assertIn(f'COPY rootfs/opt/{module.WRAPPER_DIR}/ /opt/{module.WRAPPER_DIR}/', text)
 
     def test_labels_are_the_ones_the_containerfile_sets(self):
