@@ -42,7 +42,9 @@ RUNTIME_FILES = {
 CORE_SHA256 = 'f216066d6f84670a988a3e0d84c4767e5e11a9b3bbd0180b8f06fe697103848c'
 if CORE_SHA256:
     raw = (Path(__file__).resolve().parents[1] / 'config/core.lock.json').read_bytes()
-    if hashlib.sha256(raw).hexdigest() != CORE_SHA256:
+    # Only scripts/prepare-ha-upgrade.py and scripts/test-local-core.py set WTB_PIN_UPDATE: they read these
+    # pins after config/core.lock.json already names the next HA release's core, then replace CORE_SHA256.
+    if hashlib.sha256(raw).hexdigest() != CORE_SHA256 and not globals().get('WTB_PIN_UPDATE'):
         raise ValueError('unexpected core lock')
     core = json.loads(raw)
     RUNTIME_FILES = {n: (row['bytes'], row['sha256']) for n, row in core['native_amd64'].items()}

@@ -33,7 +33,7 @@ class Pins(unittest.TestCase):
                 labels[name] = old
         with self.assertRaises(ValueError):
             self.patch(commit='f'*40)
-    def patch(self,expected=None,**changes):
+    def patch(self,expected=None,root=ROOT,**changes):
         raw=json.dumps(self.doc).encode()
         image='sha256:'+hashlib.sha256(raw).hexdigest()
         layers=[{'digest':value,'size':100} for value in self.doc['rootfs']['diff_ids']]
@@ -42,7 +42,7 @@ class Pins(unittest.TestCase):
                  'commit':'1'*40,'run':77,'manifest':'sha256:'+hashlib.sha256(manifest).hexdigest(),
                  'config':image,'layers':len(layers),'compressed_bytes':len(layers)*100,'public_manifest_config':True}
         receipt.update(changes)
-        return propose(raw,expected or image,self.next,manifest,receipt)
+        return propose(raw,expected or image,self.next,manifest,receipt,root)
     def test_inconsistent_receipt(self):
         for key,bad in [('config','sha256:'+'8'*64),('manifest','sha256:'+'8'*64),('arch','arm64'),
                         ('image','elsewhere/foo'),('release','old'),('compressed_bytes',1),('layers',5),
@@ -95,11 +95,33 @@ class Pins(unittest.TestCase):
     def test_generate(self):
         self.verify_generated_patch()
 
-    def verify_generated_patch(self):
+    def test_new_core(self):
+        # The next HA release carries a newer shared core. Its lock is synced first, so the old
+        # CORE_SHA256 pin no longer matches config/core.lock.json while the pins are proposed.
+        self.next='99.0.0'
         with tempfile.TemporaryDirectory() as d:
             tree=Path(d)/'copy'
             shutil.copytree(ROOT,tree,ignore=shutil.ignore_patterns('.git','__pycache__','node_modules'))
-            subprocess.run(['git','apply','-'],input=self.patch(),text=True,cwd=tree,check=True)
+            lock=json.loads((tree/'config/core.lock.json').read_bytes())
+            lock.update(upstream_version='9.9.999',upstream_commit='a'*40)
+            raw=(json.dumps(lock,indent=2)+'\n').encode()
+            (tree/'config/core.lock.json').write_bytes(raw)
+            for script in ('scripts/verify-adopted-image.py','scripts/prepare-antigravity.py'):
+                with self.subTest(script=script), self.assertRaises(ValueError):
+                    runpy.run_path(str(tree/script))
+                runpy.run_path(str(tree/script),init_globals={'WTB_PIN_UPDATE':True})
+            labels=self.doc['config']['Labels']
+            for k in ('io.hass.version','org.opencontainers.image.version'):
+                labels[k]=self.next
+            labels.update({'io.woowtech.core.sha256':hashlib.sha256(raw).hexdigest(),
+                           'io.woowtech.core.version':'9.9.999','io.woowtech.core.revision':'a'*40})
+            self.verify_generated_patch(tree)
+
+    def verify_generated_patch(self,source=ROOT):
+        with tempfile.TemporaryDirectory() as d:
+            tree=Path(d)/'copy'
+            shutil.copytree(source,tree,ignore=shutil.ignore_patterns('.git','__pycache__','node_modules'))
+            subprocess.run(['git','apply','-'],input=self.patch(root=source),text=True,cwd=tree,check=True)
             updated=json.loads((tree/'config/ha-base.json').read_bytes())
             self.assertEqual(updated['release'],self.next)
             subprocess.run(['python3','scripts/fetch-ha-base.py','--dry-run'],cwd=tree,check=True)
