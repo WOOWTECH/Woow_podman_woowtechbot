@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# tests/derivative-file-smokes.sh IMAGE HA_CHECKOUT: the file generation and file delivery smokes of
+# the HA release this package adopts, run against the Podman image built from it.
+#
+# IMAGE is the locally built localhost/woowtechbot-podman:<VERSION>. HA_CHECKOUT is a checkout of the
+# HA add-on repository at the release commit in config/ha-base.json: its scripts/file-generation-smoke.py
+# and scripts/file-delivery-smoke.mjs are the same smokes the HA image passed before it was published.
+# Only a disposable container with no network, no host port, no credentials and tmpfs data is used;
+# the model is the smoke's scripted loopback stand-in. Never point this at an installed bot.
+# shellcheck source-path=SCRIPTDIR
+set -euo pipefail
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+image=${1:?supply the locally built Podman image}
+ha=${2:?supply the HA checkout at the commit in config/ha-base.json}
+[[ $# == 2 ]] || { echo 'usage: tests/derivative-file-smokes.sh IMAGE HA_CHECKOUT' >&2; exit 2; }
+# shellcheck source=../scripts/common.sh
+. "$REPO/scripts/common.sh"
+commit=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$REPO/config/ha-base.json")
+[[ $(git -C "$ha" rev-parse HEAD) == "$commit" ]] || { echo 'HA checkout is not the adopted release commit' >&2; exit 1; }
+generate=$ha/scripts/file-generation-smoke.py
+deliver=$ha/scripts/file-delivery-smoke.mjs
+for f in "$generate" "$deliver"; do
+  [[ -f $f && ! -L $f ]] || { echo "missing HA smoke ${f##*/}" >&2; exit 1; }
+done
+label() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$image"; }
+[[ $(label io.woowtech.app) == woowtechbot && $(label io.woowtech.base-image) == "$WTB_BASE_IMAGE" ]] \
+  || { echo 'expected the Podman image built on the pinned HA base' >&2; exit 1; }
+name="wtb-derivative-smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; }
+trap cleanup EXIT
+start_clean() {
+  cleanup
+  podman run -d --name "$name" --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 4g --memory-swap 4g \
+    --user 1001:1001 --mount type=tmpfs,destination=/data,tmpfs-mode=1777,tmpfs-size=536870912 \
+    --mount type=tmpfs,destination=/tmp,tmpfs-mode=1777,tmpfs-size=1073741824 \
+    -e HOME=/data -e OMB_DATA_DIR=/data/.openmausbot -e OMB_PORT=8799 \
+    -e OMB_CONTROL_PLANE_URL= -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 \
+    -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 --entrypoint node "$image" \
+    /app/dist-server/index.js >/dev/null
+  podman exec "$name" node -e "(async()=>{for(let i=0;i<240;i++){try{if((await fetch('http://127.0.0.1:8799/api/health')).ok)return;}catch{} await new Promise(r=>setTimeout(r,250));}process.exit(1)})()" \
+    || { podman logs --tail 40 "$name" >&2 || :; echo 'server did not become healthy' >&2; exit 1; }
+}
+start_clean
+timeout 90 podman exec -i "$name" /bin/bash -lc 'python3 -' <"$generate"
+timeout 10 podman exec -i "$name" /bin/bash -c 'umask 077; cat > /tmp/generate.py' <"$generate"
+timeout 250 podman exec -i "$name" node --input-type=module <"$deliver"
+start_clean
+timeout 510 podman exec -i -e FILE_DELIVERY_CREATE=1 -e FILE_DELIVERY_RICH=1 "$name" node --input-type=module <"$deliver"
+echo "file generation and delivery smokes of HA ${commit:0:12} passed on the Podman image; scripted model only"
