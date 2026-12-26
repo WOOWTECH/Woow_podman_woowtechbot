@@ -107,7 +107,7 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          set -uo pipefail
+          set +e +o pipefail
           REPO="$PWD"
           source scripts/common.sh
           commit=$(python3 -c 'import json; print(json.load(open("config/ha-base.json"))["commit"])')
@@ -129,7 +129,8 @@ jobs:
             $engine exec -i --user 1001:1001 "$n" /bin/bash -c 'umask 077; cat > /tmp/generate.py' < "$ha/scripts/file-generation-smoke.py"
             if timeout 250 $engine exec -i --user 1001:1001 -e HOME=/data -e OMB_DATA_DIR=/data/.openmausbot -e FILE_DELIVERY_METADATA=1 "$n" node --input-type=module < "$RUNNER_TEMP/deliver-diag.mjs" > "$RUNNER_TEMP/$label.out" 2>&1; then
               echo "variant $label: PASSED"; else echo "variant $label: FAILED"; fi
-            grep -E 'fileDeliveryRequestMetadata|FAILED' "$RUNNER_TEMP/$label.out" | head -8 | cut -c1-3000
+            grep -E 'FAILED|"passed"' "$RUNNER_TEMP/$label.out" | cut -c1-600
+            python3 -c 'import json,sys; [print(d["kind"],d["request"],d["callsIssued"],[(m["role"],m.get("head","")[:300]) for m in d["messages"][5:]]) for d in (json.loads(l) for l in open(sys.argv[1]) if "fileDeliveryRequestMetadata" in l)]' "$RUNNER_TEMP/$label.out" | head -12
             $engine logs --tail 30 "$n" 2>&1 | cut -c1-300
             $engine rm -f "$n" >/dev/null 2>&1; $engine volume rm -f "$n" >/dev/null 2>&1
           }
@@ -141,11 +142,8 @@ jobs:
           ' > "$opts"
           ha_args=(--mount "type=bind,src=$opts,dst=/data/options.json,readonly" -e SUPERVISOR_TOKEN=verify-placeholder -e HASSIO_TOKEN=verify-placeholder -e SUPERVISOR_SOCKET=/run/verify-placeholder.sock)
           run_variant podman-ha-base podman "$WTB_BASE_IMAGE" "${ha_args[@]}"
-          run_variant podman-derivative podman "$WTB_IMAGE" --tmpfs /run/woowtechbot:rw,mode=0700,size=1m --env-file config/woowtechbot.env.example
-          podman save "$WTB_BASE_IMAGE" | docker load | tail -n1
-          base_docker=$(docker images -q | head -n1)
-          df -h / | tail -n1
-          run_variant docker-ha-base docker "$base_docker" "${ha_args[@]}"
+          run_variant podman-derivative-supervisor podman "$WTB_IMAGE" "${ha_args[@]}" --entrypoint '["/usr/bin/tini","-s","--","node","/opt/omb-addon/supervisor.cjs"]'
+          run_variant podman-derivative-entry podman "$WTB_IMAGE" --tmpfs /run/woowtechbot:rw,mode=0700,size=1m --env-file config/woowtechbot.env.example
       - name: File generation and delivery smokes of the adopted HA release on the Podman image
         shell: bash
         run: |
