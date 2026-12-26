@@ -5,7 +5,8 @@
 # IMAGE is the locally built localhost/woowtechbot-podman:<VERSION>. HA_CHECKOUT is a checkout of the
 # HA add-on repository at the release commit in config/ha-base.json: its scripts/file-generation-smoke.py
 # and scripts/file-delivery-smoke.mjs are the same smokes the HA image passed before it was published.
-# Only a disposable container with no network, no host port, no credentials and tmpfs data is used;
+# Only a disposable container with no network, no host port, no credentials and tmpfs data is used,
+# started with the package's own entry point and example settings;
 # the model is the smoke's scripted loopback stand-in. Never point this at an installed bot.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
@@ -28,23 +29,23 @@ label() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$imag
 name="wtb-derivative-smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; }
 trap cleanup EXIT
-start_clean() {
-  cleanup
-  podman run -d --name "$name" --network none --read-only --cap-drop ALL \
-    --security-opt no-new-privileges --pids-limit 512 --cpus 2 --memory 4g --memory-swap 4g \
-    --user 1001:1001 --mount type=tmpfs,destination=/data,tmpfs-mode=1777,tmpfs-size=536870912 \
-    --mount type=tmpfs,destination=/tmp,tmpfs-mode=1777,tmpfs-size=1073741824 \
-    -e HOME=/data -e OMB_DATA_DIR=/data/.openmausbot -e OMB_PORT=8799 \
-    -e OMB_CONTROL_PLANE_URL= -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 \
-    -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 --entrypoint node "$image" \
-    /app/dist-server/index.js >/dev/null
-  podman exec "$name" node -e "(async()=>{for(let i=0;i<240;i++){try{if((await fetch('http://127.0.0.1:8799/api/health')).ok)return;}catch{} await new Promise(r=>setTimeout(r,250));}process.exit(1)})()" \
-    || { podman logs --tail 40 "$name" >&2 || :; echo 'server did not become healthy' >&2; exit 1; }
-}
-start_clean
-timeout 90 podman exec -i "$name" /bin/bash -lc 'python3 -' <"$generate"
-timeout 10 podman exec -i "$name" /bin/bash -c 'umask 077; cat > /tmp/generate.py' <"$generate"
-timeout 250 podman exec -i "$name" node --input-type=module <"$deliver"
-start_clean
-timeout 510 podman exec -i -e FILE_DELIVERY_CREATE=1 -e FILE_DELIVERY_RICH=1 "$name" node --input-type=module <"$deliver"
+# Start the image the way the Quadlet unit does: entry.cjs checks the example settings, writes the
+# options to the tmpfs and runs the add-on's own supervisor, which starts the server on 8799.
+podman run -d --name "$name" --network none \
+  --pids-limit 4096 --cpus 2 --memory 4g --memory-swap 4g --shm-size 512m \
+  --tmpfs /data:rw,uid=1001,gid=1001,mode=0700,size=1g --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+  --env-file "$REPO/config/woowtechbot.env.example" -e OMB_CONTROL_PLANE_URL= \
+  -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 "$image" >/dev/null
+podman exec "$name" node -e "(async()=>{for(let i=0;i<480;i++){try{if((await fetch('http://127.0.0.1:8799/api/health')).ok)return;}catch{} await new Promise(r=>setTimeout(r,250));}process.exit(1)})()" \
+  || { podman logs --tail 60 "$name" >&2 || :; echo 'server did not become healthy' >&2; exit 1; }
+# The same four calls, users and environment as the HA image verification.
+as_app=(podman exec -i --user 1001:1001)
+data=(-e HOME=/data -e OMB_DATA_DIR=/data/.openmausbot)
+timeout 90 "${as_app[@]}" "$name" /bin/bash -lc 'python3 -' <"$generate"
+timeout 10 "${as_app[@]}" "$name" /bin/bash -c 'umask 077; cat > /tmp/generate.py' <"$generate"
+timeout 250 "${as_app[@]}" "${data[@]}" "$name" node --input-type=module <"$deliver"
+timeout 510 "${as_app[@]}" "${data[@]}" -e FILE_DELIVERY_CREATE=1 -e FILE_DELIVERY_RICH=1 "$name" \
+  node --input-type=module <"$deliver"
+state=$(podman inspect --format '{{.State.Status}} oom={{.State.OOMKilled}}' "$name")
+[[ $state == 'running oom=false' ]] || { echo "container state after the smokes: $state" >&2; exit 1; }
 echo "file generation and delivery smokes of HA ${commit:0:12} passed on the Podman image; scripted model only"
