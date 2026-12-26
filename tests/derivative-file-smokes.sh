@@ -5,7 +5,7 @@
 # IMAGE is the locally built localhost/woowtechbot-podman:<VERSION>. HA_CHECKOUT is a checkout of the
 # HA add-on repository at the release commit in config/ha-base.json: its scripts/file-generation-smoke.py
 # and scripts/file-delivery-smoke.mjs are the same smokes the HA image passed before it was published.
-# Only a disposable container with no network, no host port, no credentials and tmpfs data is used,
+# Only a disposable container with no network, no host port and no credentials, on a fresh volume, is used,
 # started with the package's own entry point and example settings;
 # the model is the smoke's scripted loopback stand-in. Never point this at an installed bot.
 # shellcheck source-path=SCRIPTDIR
@@ -27,13 +27,15 @@ label() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$imag
 [[ $(label io.woowtech.app) == woowtechbot && $(label io.woowtech.base-image) == "$WTB_BASE_IMAGE" ]] \
   || { echo 'expected the Podman image built on the pinned HA base' >&2; exit 1; }
 name="wtb-derivative-smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
-cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; }
+cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; podman volume rm -f "$name" >/dev/null 2>&1 || :; }
 trap cleanup EXIT
+# A fresh, empty volume of its own stands in for woowtechbot-data; it is removed again on exit.
+podman volume create "$name" >/dev/null
 # Start the image the way the Quadlet unit does: entry.cjs checks the example settings, writes the
 # options to the tmpfs and runs the add-on's own supervisor, which starts the server on 8799.
 podman run -d --name "$name" --network none \
   --pids-limit 4096 --cpus 2 --memory 4g --memory-swap 4g --shm-size 512m \
-  --tmpfs /data:rw,uid=1001,gid=1001,mode=0700,size=1g --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+  --volume "$name:/data" --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
   --env-file "$REPO/config/woowtechbot.env.example" -e OMB_CONTROL_PLANE_URL= \
   -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 "$image" >/dev/null
 podman exec "$name" node -e "(async()=>{for(let i=0;i<480;i++){try{if((await fetch('http://127.0.0.1:8799/api/health')).ok)return;}catch{} await new Promise(r=>setTimeout(r,250));}process.exit(1)})()" \

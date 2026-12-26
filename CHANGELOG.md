@@ -19,7 +19,7 @@ the revision of this repo's packaging on it.
 這個 repo 的變更：
 
 - `scripts/prepare-ha-upgrade.py` 與 `scripts/test-local-core.py`：共用核心改版時，先同步 `config/core.lock.json` 再提出固定值更新；原本舊的 `CORE_SHA256` 會讓兩支工具在讀取固定值時就停下。其他情況仍照舊要求核心鎖檔與固定值一致。
-- CI 的 `base-image` 工作在建好 Podman 映像後，取所採用 HA 版本同一個 commit 的檔案產生與檔案交付 smoke（`scripts/file-generation-smoke.py`、`scripts/file-delivery-smoke.mjs`），在無網路的暫存容器裡跑一遍（`tests/derivative-file-smokes.sh`）。只建置，不推送映像。
+- CI 的 `base-image` 工作在建好 Podman 映像後，取所採用 HA 版本同一個 commit 的檔案產生與檔案交付 smoke（`scripts/file-generation-smoke.py`、`scripts/file-delivery-smoke.mjs`），以套件自己的啟動程式和範例設定，在無網路、用全新暫存資料卷的容器裡跑一遍（`tests/derivative-file-smokes.sh`）。只建置，不推送映像。
 - 升級前照舊：停寫、另存冷備份，並以 0.1.7-1 實測還原一次。0.1.208 到 0.1.219 沒有新的資料格式轉換，但回到 0.1.7-1 仍需要升級前的那份備份。
 
 ## 0.1.7-1
