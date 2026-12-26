@@ -1,18 +1,18 @@
 {
-  "upstream_version": "0.1.207",
-  "upstream_commit": "9bb446bd024cec72cb7fc635a034b8de3aa86ae6",
-  "port_base_commit": "6c3a1e2f8266aaac7ec0361abd7f2266df915f06",
-  "port_commit": "83e0125bf1a1d9a4ec693f1cb0a368f784474637",
-  "port_tree": "f07e0063a713dba7db1cc4f3de0b0307f9ea6690",
-  "port_listing_sha256": "127837e93e818ed52a1530e1c128b65ac21d7140f1938180e56bf3f336e305e3",
+  "upstream_version": "0.1.219",
+  "upstream_commit": "134287231845c07d3a8129e413a1346f06d968f6",
+  "port_base_commit": "8272d0db8a60989348767f5546c5df16beae98b3",
+  "port_commit": "d27978aa0e305af458ecddfb248cce95e9d293e1",
+  "port_tree": "190be5994df042daec3838fddc58a8bd85591b75",
+  "port_listing_sha256": "fd7821c51c6fb31aa8966fa9c8788e90b5e8c838b394db6d226ee703fa43a6bc",
   "patches": {
-    "0006-brand-code.patch": "74b29eb7c0d300b341d8cf780a7b4d9af6540f809e0089eb3b2ca72e1822bdbc",
-    "0007-about-attribution.patch": "c75655a5a3ea1e632543c79de6e7b985b467a0d04f49a4582039d4e0ed67e4e0",
-    "0020-zh-tw-translations.patch": "bb3ab298e22db98d4568b17ff77bda1cf5554cc663a1c8bf6064ae3c11dc98e3",
-    "0021-207-integration.patch": "41c5c846652deca5eb97dea32d87412f0f6c8ac0ab4fce6adfcf95267f0b88bc",
-    "0032-rich-file-generation-and-previews.patch": "0d3a2579620ef1fdc24dcf8ec748e00cf4b6dc2e9f5f6484bab59a986ffde006",
-    "0037-workspace-cli-temp.patch": "91a7fb6b388c1162204ca43fb8cd6dece2bd9d6282ac4def8ad59bf03c9317cc",
-    "0038-message-download-sandbox.patch": "0ca3f8330ea33f0152f567c5364fee33d5b2f5ab020474585fa3b6b7f24dfa8e"
+    "0006-brand-code.patch": "82b11a694791b7bb9217004e787f3580a822bbc66a9fba270cca0e954e5f09d1",
+    "0007-about-attribution.patch": "53f0812e6439bdab891c465821e11e6397a2f241023be5478a45febbe362ad02",
+    "0020-zh-tw-translations.patch": "ade5e853ae3182f582d11460c50ebc57704d736575f7e98478822967865708d8",
+    "0021-219-integration.patch": "488a9374d783707aeb4b5e9e7c577cccaf201bed471205fe844e6c5d612a188b",
+    "0032-rich-file-generation-and-previews.patch": "dad381ee39e0d3fafccfab85c4b4457cd8ced27c02f59d212a1a32d561a525eb",
+    "0037-workspace-cli-temp.patch": "67407d3e84adf4c084ed7e5ca73045df201cd8cf49c0f18a0f004ca79df26995",
+    "0038-message-download-sandbox.patch": "6a33b88fa89b0758569d2653e1042cb55ae24a6f77543a358e1087b860453d93"
   },
   "branding": {
     "assets/app-icon-192.png": "d9fbee8920207bb7785c687f420206e6d16f07d71cf8f0c583c336a2f51eb7a3",
@@ -30,7 +30,7 @@
   },
   "notices": {
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
-    "NOTICE": "149a3f10c492b84993c71c1a95bc20581b63a055318726a98a5c1e4266b005cf"
+    "NOTICE": "2aaed3f198bbbe394acb4369e7b2fc0c52e93b82b0f2aa2378e3217ad17ed501"
   },
   "engines": "@anthropic-ai/claude-code@2.1.337 @openai/codex@0.172.0",
   "runtime": {
