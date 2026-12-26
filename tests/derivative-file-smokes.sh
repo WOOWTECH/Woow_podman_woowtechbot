@@ -52,9 +52,11 @@ for (const [i, d] of DEFINITIONS.entries())
   [[ $secret =~ ^woowtechbot-[a-z-]+-odoo-mcp-url$ ]] || { echo "unexpected secret name $secret" >&2; exit 1; }
   (umask 077; printf '%s' "$url" >"$secrets/$secret")
 done
+fixtures=("$secrets"/woowtechbot-*)
+[[ ${#fixtures[@]} == 2 && -f ${fixtures[0]} && -f ${fixtures[1]} ]] \
+  || { echo 'expected two Odoo MCP fixture settings' >&2; exit 1; }
 mounts=()
-for f in "$secrets"/*; do mounts+=(--mount "type=bind,src=$f,dst=/run/secrets/${f##*/},ro"); done
-((${#mounts[@]} == 2)) || { echo 'expected two Odoo MCP fixture settings' >&2; exit 1; }
+for f in "${fixtures[@]}"; do mounts+=(--mount "type=bind,src=$f,dst=/run/secrets/${f##*/},ro"); done
 # Start the image the way the Quadlet unit does: entry.cjs checks the example settings, writes the
 # options to the tmpfs and runs the add-on's own supervisor, which starts the server on 8799.
 podman run -d --name "$name" --network none \
