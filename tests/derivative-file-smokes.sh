@@ -27,7 +27,13 @@ label() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$imag
 [[ $(label io.woowtech.app) == woowtechbot && $(label io.woowtech.base-image) == "$WTB_BASE_IMAGE" ]] \
   || { echo 'expected the Podman image built on the pinned HA base' >&2; exit 1; }
 name="wtb-derivative-smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
-cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; podman volume rm -f "$name" >/dev/null 2>&1 || :; }
+cleanup() {
+  local status=$?
+  # On failure show the end of the disposable container's log: synthetic data and the scripted model only.
+  if ((status != 0)); then podman logs --tail 80 "$name" >&2 2>&1 || :; fi
+  podman rm -f "$name" >/dev/null 2>&1 || :
+  podman volume rm -f "$name" >/dev/null 2>&1 || :
+}
 trap cleanup EXIT
 # A fresh, empty volume of its own stands in for woowtechbot-data; it is removed again on exit.
 podman volume create "$name" >/dev/null
@@ -45,7 +51,7 @@ as_app=(podman exec -i --user 1001:1001)
 data=(-e HOME=/data -e OMB_DATA_DIR=/data/.openmausbot)
 timeout 90 "${as_app[@]}" "$name" /bin/bash -lc 'python3 -' <"$generate"
 timeout 10 "${as_app[@]}" "$name" /bin/bash -c 'umask 077; cat > /tmp/generate.py' <"$generate"
-timeout 250 "${as_app[@]}" "${data[@]}" "$name" node --input-type=module <"$deliver"
+timeout 250 "${as_app[@]}" "${data[@]}" -e FILE_DELIVERY_METADATA=1 "$name" node --input-type=module <"$deliver"
 timeout 510 "${as_app[@]}" "${data[@]}" -e FILE_DELIVERY_CREATE=1 -e FILE_DELIVERY_RICH=1 "$name" \
   node --input-type=module <"$deliver"
 state=$(podman inspect --format '{{.State.Status}} oom={{.State.OOMKilled}}' "$name")
