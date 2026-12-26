@@ -3,6 +3,25 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.8-1（候選：HA 0.1.8 發布後才固定基底）
+
+應用程式核心從 0.1.207 更新到上游 OpenMausBot 0.1.219，沿用同一套 woowtechbot 補丁（品牌、關於頁、繁體中文、整合修正、檔案產生與預覽、工作區暫存、訊息下載沙盒）。基底仍是 HA 外掛同版映像，`VERSION`、`config/ha-base.json` 與各處固定值要等 HA 0.1.8 發布後，由 `scripts/prepare-ha-upgrade.py` 依發布紀錄一次產生。
+
+上游 0.1.208 到 0.1.219 帶進來、與這個版本有關的變更：
+
+- 安全：讀附件時拒絕符號連結；附件內容和外部研究工具的輸出標成不可信，降低提示注入風險；安全底線擋下 `curl … | sh`；MCP 與連接器轉址時不再帶上金鑰；升級 3 個有公開漏洞公告的依賴；修正金鑰遮蔽，朗讀內容也會遮蔽；發布頁 id 限定在所屬 bot。
+- 穩定性：長指令與長回覆不再卡住伺服器；長對話打字時串流較順；對話很多時啟動較快；斷線重連後保留回覆。
+- 模型：支援 Claude Opus 5.6、Sonnet 5.6 與 1M 上下文；模型下架時會提示；vLLM、OpenRouter、DeepSeek 內容過長時自動縮短。
+- 團隊：團隊收件匣、團隊用量上限與花費頁（新的團隊版面，可在設定切回舊版）、部門筆記審核。
+- 檔案：Word 預覽改用頁面版面；附件容量預設 4 GiB，可調整。
+- Antigravity：多項修正。
+
+這個 repo 的變更：
+
+- `scripts/prepare-ha-upgrade.py` 與 `scripts/test-local-core.py`：共用核心改版時，先同步 `config/core.lock.json` 再提出固定值更新；原本舊的 `CORE_SHA256` 會讓兩支工具在讀取固定值時就停下。其他情況仍照舊要求核心鎖檔與固定值一致。
+- CI 的 `base-image` 工作在建好 Podman 映像後，取所採用 HA 版本同一個 commit 的檔案產生與檔案交付 smoke（`scripts/file-generation-smoke.py`、`scripts/file-delivery-smoke.mjs`），在無網路的暫存容器裡跑一遍（`tests/derivative-file-smokes.sh`）。只建置，不推送映像。
+- 升級前照舊：停寫、另存冷備份，並以 0.1.7-1 實測還原一次。0.1.208 到 0.1.219 沒有新的資料格式轉換，但回到 0.1.7-1 仍需要升級前的那份備份。
+
 ## 0.1.7-1
 
 - Pin HA 0.1.7 and verify all 41 amd64 base layers against the release receipt.

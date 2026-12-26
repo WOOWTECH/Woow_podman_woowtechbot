@@ -278,6 +278,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 ## 更新與移除
 
 - 更新：拉新版本的 repo 後執行 `scripts/install.sh`。舊版的本機映像會保留，方便退回。
+- 從 0.1.7-1 更新到 0.1.8-1（應用程式核心 0.1.219，候選中，HA 0.1.8 發布後才固定基底）：先 `scripts/backup.sh` 做冷備份，用 `scripts/restore.sh 備份目錄 --verify-only` 確認可讀，再切到新版 checkout 執行 `scripts/install.sh`。新版本機映像標籤是 `localhost/woowtechbot-podman:0.1.8-1`，0.1.7-1 的映像會保留。要退回時切回 0.1.7-1 的 checkout 執行 `scripts/install.sh`，再用升級前那份備份 `scripts/restore.sh`；還原只接受同一個 HA 映像版本的備份，所以 0.1.8-1 之後產生的備份不能還原到 0.1.7-1。
 - 移除：執行 `scripts/uninstall.sh`，資料磁碟、密鑰與設定都會保留；加 `--purge` 才會刪除，刪除前會先做一份最後備份。
 
 ## 已知限制
@@ -303,6 +304,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 - `node --test tests/*.test.cjs`、`tests/dryrun.local.sh`：不需要映像，CI 每次都跑。
 - `tests/smoke.sh`：安裝後在主機上跑，檢查服務、開放的埠、設定與密鑰的權限、資源上限、網頁圖示、配對碼只能用一次、配對碼不進日誌。會產生並用掉一組配對碼，最後清乾淨。
 - `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式、Email 登入、llm-gw），不另外抄一份。可在後面指定 `toolchain`、`published`、`signin` 或 `llm-gw`，只跑其中一項。
+- `tests/derivative-file-smokes.sh <Podman 映像> <HA 外掛的 checkout>`：拿所採用 HA 版本同一個 commit 的檔案產生與交付 smoke，在無網路、資料放 tmpfs 的暫存容器裡測 Podman 映像（模型是 smoke 自帶的腳本替身）。CI 的 base-image 工作建好映像後會跑。
 - `tests/public.sh`：用本機的 TLS 替身試跑 `check-public.sh`，也確認它會擋下接錯的設定。
 - `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
 - `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰與佔位密鑰（加密備份只帶真的那個）、匯入與校驗拒絕；不碰正式資料卷。CI 用真的 rootless podman 與 age 跑它，並用一個獨立的 secret 儲存區跑 Cockpit 管理頁的登入信設定；另測危險 tar 路徑的拒絕。
