@@ -5,10 +5,11 @@
 # IMAGE is the locally built localhost/woowtechbot-podman:<VERSION>. HA_CHECKOUT is a checkout of the
 # HA add-on repository at the release commit in config/ha-base.json: its scripts/file-generation-smoke.py
 # and scripts/file-delivery-smoke.mjs are the same smokes the HA image passed before it was published.
-# Only a disposable container with no network, no host port and no credentials, on a fresh volume, is used,
-# started with the package's own entry point, the example settings and the HA verification's
-# Odoo MCP fixture settings;
-# the model is the smoke's scripted loopback stand-in. Never point this at an installed bot.
+# Only a disposable container is used: no network, no host port, no credentials and a fresh volume,
+# started with the package's own entry point, the example settings and the Odoo MCP fixture settings
+# of the HA verification. The model is the smoke's scripted loopback stand-in. Never point this at
+# an installed bot. For a trial of an unpublished HA build, set WTB_TRIAL_BASE (its local config ID)
+# and WTB_TRIAL_HA_COMMIT (the HA commit it was built from) instead.
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -18,6 +19,14 @@ ha=${2:?supply the HA checkout at the commit in config/ha-base.json}
 # shellcheck source=../scripts/common.sh
 . "$REPO/scripts/common.sh"
 commit=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$REPO/config/ha-base.json")
+base=$WTB_BASE_IMAGE
+# A disposable trial of an unpublished HA build (see scripts/test-local-core.py) names its own local
+# base config ID and HA commit; both must be given together.
+if [[ -n ${WTB_TRIAL_BASE:-}${WTB_TRIAL_HA_COMMIT:-} ]]; then
+  [[ ${WTB_TRIAL_BASE:-} =~ ^sha256:[0-9a-f]{64}$ && ${WTB_TRIAL_HA_COMMIT:-} =~ ^[0-9a-f]{40}$ ]] \
+    || { echo 'WTB_TRIAL_BASE and WTB_TRIAL_HA_COMMIT must both be set' >&2; exit 2; }
+  base=$WTB_TRIAL_BASE commit=$WTB_TRIAL_HA_COMMIT
+fi
 [[ $(git -C "$ha" rev-parse HEAD) == "$commit" ]] || { echo 'HA checkout is not the adopted release commit' >&2; exit 1; }
 generate=$ha/scripts/file-generation-smoke.py
 deliver=$ha/scripts/file-delivery-smoke.mjs
@@ -25,8 +34,8 @@ for f in "$generate" "$deliver"; do
   [[ -f $f && ! -L $f ]] || { echo "missing HA smoke ${f##*/}" >&2; exit 1; }
 done
 label() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$image"; }
-[[ $(label io.woowtech.app) == woowtechbot && $(label io.woowtech.base-image) == "$WTB_BASE_IMAGE" ]] \
-  || { echo 'expected the Podman image built on the pinned HA base' >&2; exit 1; }
+[[ $(label io.woowtech.app) == woowtechbot && $(label io.woowtech.base-image) == "$base" ]] \
+  || { echo 'expected the Podman image built on the pinned (or trial) HA base' >&2; exit 1; }
 name="wtb-derivative-smoke-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 cleanup() {
   local status=$?
