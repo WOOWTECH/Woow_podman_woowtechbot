@@ -1,7 +1,7 @@
 name: runner real-host test (test branch only)
 # Test branch only, never on main. A disposable GitHub-hosted Ubuntu 24.04 runner stands in for a throwaway VM:
 # 0.1.7-1 install -> synthetic data -> plain and age backups -> upgrade to 0.1.8-1 on the unpublished HA 0.1.8
-# candidate -> smoke / About / repository link -> derivative file smokes -> 0.1.8-1 backup and restore ->
+# candidate -> smoke / About (woowtechbot 0.1.8-1, core 0.1.219, GitHub link) / repository link -> derivative file smokes -> 0.1.8-1 backup and restore ->
 # rollback drill -> uninstall --purge. About (headless Chromium) and the phone card are checked after the upgrade. The script is .github/runner-realtest/vm-test.sh, run as the runner user
 # (rootless Podman, systemd user manager, linger). Only result.json, steps.jsonl and the step logs are uploaded.
 # GitHub only dispatches workflows that exist on the default branch, and this file must never be on main,
@@ -13,7 +13,7 @@ on:
     inputs:
       ha_run_id:
         description: HA repo run that made the ha-0.1.8-candidate-amd64 artifact
-        default: "52074076500"
+        default: "52127603022"
         required: true
 
 permissions:
@@ -71,7 +71,7 @@ jobs:
         with:
           name: ha-0.1.8-candidate-amd64
           repository: WOOWTECH/Woow_ha_woowtechbot_add_on
-          run-id: ${{ inputs.ha_run_id || '52074076500' }}
+          run-id: ${{ inputs.ha_run_id || '52127603022' }}
           github-token: ${{ github.token }}
           path: /home/runner/ha-candidate
 

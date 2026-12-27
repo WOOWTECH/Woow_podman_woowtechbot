@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // about-check.cjs (test branch only): opens the woowtechbot page in headless Chromium the way a person does, pairs
 // this one browser with a code that vm-test.sh made (read from a file, never printed), opens About from the account
-// menu, and prints the About dialog's text as JSON. vm-test.sh decides pass or fail from that text.
+// menu, and prints the About dialog's text and links as JSON. vm-test.sh decides pass or fail from that text.
 // Usage: node about-check.cjs BASE CODE_FILE SCREENSHOT LOCALE   (playwright from NODE_PATH)
 "use strict";
 const fs = require("node:fs");
@@ -67,7 +67,7 @@ async function openAbout(page) {
   const code = JSON.parse(fs.readFileSync(codeFile, "utf8")).code;
   fs.rmSync(codeFile, { force: true });
   const browser = await chromium.launch({ headless: true });
-  const result = { base, locale, paired: false, opened_by: null, title: "", text: "", names: [] };
+  const result = { base, locale, paired: false, opened_by: null, title: "", text: "", links: [], names: [] };
   try {
     const context = await browser.newContext({ locale, viewport: { width: 1360, height: 860 } });
     const page = await context.newPage();
@@ -88,6 +88,9 @@ async function openAbout(page) {
       await dialog.waitFor({ state: "visible", timeout: 10000 });
       result.title = (await page.locator("#about-dialog-title").first().innerText()).trim();
       result.text = (await dialog.innerText()).replace(/\n+/g, "\n").trim();
+      // The dialog's links as a person sees them (label and address), for the GitHub / OpenMausBot checks.
+      result.links = await dialog.locator("a[href]").evaluateAll((as) => as.map((a) => ({
+        text: (a.textContent || "").replace(/\s+/g, " ").trim(), href: a.getAttribute("href") || "" })));
     } else {
       result.names = await visibleNames(page);
     }

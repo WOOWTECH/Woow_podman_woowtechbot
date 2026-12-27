@@ -397,12 +397,14 @@ s_upgrade() {
 s_smoke_018() { smoke "$V018"; }
 
 s_checks_018() {
-  local v repo title phone
+  local v repo title phone edition
   get_health_version "$V018"
   v=$HV
   [[ $v == 0.1.219 ]] || fail "/api/health version '$v' ($HV_SRC), want 0.1.219" || return 1
   repo=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository",""))')
   [[ $repo == "$PODMAN_REPO_WEB" ]] || fail "/api/brand repository '$repo'" || return 1
+  edition=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("editionVersion",""))')
+  [[ $edition == 0.1.8-1 ]] || fail "/api/brand editionVersion '$edition', want 0.1.8-1" || return 1
   # The account page title (settings.scope.account); upstream's own account service strings keep MausBot.
   title=$(podman exec woowtechbot sh -c 'grep -rhoF -e "\"settings.scope.account\":\"你的 {app} 帳號\"" -e "\"settings.scope.account\":\"你的 woowtechbot 帳號\"" -e "\"settings.scope.account\":\"你的 MausBot 帳號\"" /app/dist' | sort -u)
   say "zh-TW account title: $title"
@@ -418,7 +420,7 @@ s_checks_018() {
   about_check "$V018" || return 1
   podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
   data_check "after upgrade" "$V018" || return 1
-  DETAIL="core $v ($HV_SRC), $ABOUT_DETAIL, phone card en/zh-TW name MausBot, releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
+  DETAIL="core $v ($HV_SRC), $ABOUT_DETAIL, phone card en/zh-TW name MausBot, editionVersion $edition, releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
 }
 
 # about_check REPO: the About dialog's version line names core 0.1.219. With WTB_ABOUT_CHECK (about-check.cjs) and
@@ -427,6 +429,8 @@ s_checks_018() {
 about_check() {
   local repo=$1 loc out want ok
   ABOUT_DETAIL=''
+  EDITION=$(cat "$repo/VERSION")
+  [[ $EDITION == 0.1.8-1 ]] || fail "About check: the checkout is $EDITION, want 0.1.8-1" || return 1
   if podman exec woowtechbot sh -c 'grep -rlF "\"0.1.219\"" /app/dist --include=*.js' | head -3 | grep -q .; then
     say "page bundle carries \"0.1.219\""
   else
@@ -441,16 +445,21 @@ about_check() {
     out=$(node "$WTB_ABOUT_CHECK" "$BASE" "$PRIV/about-code.json" "$OUT/logs/about-$loc.png" "$loc")
     rm -f "$PRIV/about-code.json"
     say "About ($loc): $out"
-    if [[ $loc == en-US ]]; then want='Version 0.1.219'; else want='版本 0.1.219'; fi
+    # Core rev3: the first line names this package's version with the core's (OMB_EDITION_VERSION from the image).
+    if [[ $loc == en-US ]]; then want="woowtechbot $EDITION (core OpenMausBot 0.1.219)"; else want="woowtechbot $EDITION（核心 OpenMausBot 0.1.219）"; fi
     ok=$(python3 -I -c 'import json,sys
 try: d = json.loads(sys.argv[1])
 except Exception: print("no result"); sys.exit()
 t = d.get("text", "")
+links = {l.get("text"): l.get("href") for l in d.get("links", [])}
+lines = [x.strip() for x in t.split("\n") if x.strip()]
 if not d.get("opened_by"): print("About did not open: " + str(d.get("error", "")) + " " + json.dumps(d.get("names", []), ensure_ascii=False)[:600])
 elif d.get("title") != "woowtechbot": print("About title " + repr(d.get("title")))
-elif sys.argv[2] not in t: print("About text has no " + repr(sys.argv[2]) + ": " + repr(t[:300]))
-elif "OpenMausBot" not in t: print("About text does not name OpenMausBot: " + repr(t[:300]))
-else: print("ok " + d["opened_by"])' "$out" "$want")
+elif sys.argv[2] not in lines: print("About version line is not " + repr(sys.argv[2]) + ": " + repr(t[:300]))
+elif "OpenMausBot" not in t or "Apache License 2.0" not in t: print("About text lost the OpenMausBot / Apache notice: " + repr(t[:300]))
+elif links.get("GitHub") != sys.argv[3]: print("About GitHub link " + repr(links.get("GitHub")) + ", want " + sys.argv[3])
+elif links.get("OpenMausBot") != "https://github.com/milind-soni/OpenMausBot": print("About OpenMausBot link " + repr(links.get("OpenMausBot")))
+else: print("ok " + d["opened_by"] + "; GitHub -> " + links["GitHub"] + ", OpenMausBot -> " + links["OpenMausBot"])' "$out" "$want" "$PODMAN_REPO_WEB")
     [[ $ok == ok* ]] || fail "About ($loc): $ok" || return 1
     ABOUT_DETAIL="${ABOUT_DETAIL:+$ABOUT_DETAIL, }About $loc '$want' (${ok#ok })"
   done
