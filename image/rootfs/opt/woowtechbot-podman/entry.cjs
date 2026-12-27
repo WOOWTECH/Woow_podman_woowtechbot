@@ -28,6 +28,11 @@ const SECRETS = process.env.WTB_SECRETS_DIR || '/run/secrets';
 const RUN_DIR = process.env.WTB_RUN_DIR || '/run/woowtechbot';
 const DATA_DIR = process.env.WTB_DATA_DIR || '/data';
 
+// This edition's own repository. From core 0.1.219 the app's About dialog and help menu open its
+// releases (What's new) and issues (Send feedback) from OMB_PRODUCT_REPOSITORY; the HA image would
+// otherwise point them at the HA add-on's repository. The upstream licence notice stays as it is.
+const PRODUCT_REPOSITORY = 'https://github.com/WOOWTECH/Woow_podman_woowtechbot';
+
 // The add-on options that hold credentials come from podman secrets, never from the env file.
 const SECRET_OPTIONS = Object.freeze({
   signin_relay_token: 'woowtechbot-signin-relay-token',
@@ -202,9 +207,11 @@ function writeOptions(options, { runDir = RUN_DIR, dataDir = DATA_DIR, checkTmpf
 
 // The add-on and the bots it runs get the image's environment, not this edition's settings or
 // installer knobs (WTB_*, WOOW_WTB_*): they already reached the add-on through options.json.
+// OMB_PRODUCT_REPOSITORY is always this edition's repository, whatever the image or env file says.
 function addonEnvironment(env, turns, name = '') {
   const out = {};
   for (const [key, value] of Object.entries(env)) if (!/^(WTB_|WOOW_WTB_)/.test(key)) out[key] = value;
+  out.OMB_PRODUCT_REPOSITORY = PRODUCT_REPOSITORY;
   if (turns !== 'auto') out.OMB_TURNS_MAX_RUNNING = turns;
   if (name) out.OMB_SERVER_NAME = name;
   return out;
@@ -265,7 +272,7 @@ function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 module.exports = {
-  EX_CONFIG, SECRET_OPTIONS, ConfigError, addonEnvironment, assertTmpfs, buildOptions, readSecret,
+  EX_CONFIG, PRODUCT_REPOSITORY, SECRET_OPTIONS, ConfigError, addonEnvironment, assertTmpfs, buildOptions, readSecret,
   selfTest, serverName, turnsMaxRunning, validateWithAddon, writeOptions,
 };
 if (require.main === module) main();

@@ -73,6 +73,20 @@ check "document_read tools are present (pdftotext, openpyxl, prlimit)" in_box sh
   'test -x /opt/woowtechbot/conda/bin/pdftotext && /opt/woowtechbot/conda/bin/python3 -I -c "import openpyxl" && test -x /usr/bin/prlimit'
 check "the browser is present" in_box sh -c 'test -x "$AGENT_BROWSER_EXECUTABLE_PATH"'
 check "GET /api/health is 200 on the entrance" test "$(status "$base/api/health")" = 200
+# From core 0.1.219 the About dialog's releases and feedback links come from /api/brand: they must
+# open this repository, not the HA add-on's (entry.cjs sets OMB_PRODUCT_REPOSITORY). Older cores
+# have no such links.
+core=$(podman inspect --format '{{index .Config.Labels "io.woowtech.core.version"}}' woowtechbot 2>/dev/null || true)
+if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 1, 219) else 1)' "${core:-0}" 2>/dev/null; then
+  repo=$(curl -s --max-time 10 "$base/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository", ""))' 2>/dev/null || true)
+  if [[ $repo == https://github.com/WOOWTECH/Woow_podman_woowtechbot ]]; then
+    ok "About and help open this repository's releases and issues ($repo)"
+  else
+    bad "/api/brand names repository '${repo:-none}', want https://github.com/WOOWTECH/Woow_podman_woowtechbot"
+  fi
+else
+  ok "core ${core:-unknown} has no About releases/feedback links to check"
+fi
 check "the web app has the bubble helmet icons, not the robot ones" in_box node /opt/woowtechbot-podman/brand.cjs --check /app/dist
 page=$(curl -s --max-time 10 "$base/")
 v=$(sed -n 's/.*app-icon\.svg?v=\([0-9a-f]*\)".*/\1/p' <<<"$page" | head -1)

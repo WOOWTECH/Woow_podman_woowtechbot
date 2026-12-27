@@ -20,6 +20,7 @@ the revision of this repo's packaging on it.
 
 - `scripts/prepare-ha-upgrade.py` 與 `scripts/test-local-core.py`：共用核心改版時，先同步 `config/core.lock.json` 再提出固定值更新；原本舊的 `CORE_SHA256` 會讓兩支工具在讀取固定值時就停下。其他情況仍照舊要求核心鎖檔與固定值一致。
 - CI 的 `base-image` 工作在建好 Podman 映像後，取所採用 HA 版本同一個 commit 的檔案產生與檔案交付 smoke（`scripts/file-generation-smoke.py`、`scripts/file-delivery-smoke.mjs`），以套件自己的啟動程式和範例設定，在無網路、用全新暫存資料卷的容器裡跑一遍（`tests/derivative-file-smokes.sh`）。只建置，不推送映像。
+- 品牌：應用程式「關於」裡的「版本發布」與說明選單的「新功能」「傳送意見回饋」改連本 repo（WOOWTECH/Woow_podman_woowtechbot 的 Releases 與 Issues），不再連 HA 外掛或上游；上游 OpenMausBot 的授權聲明與原始碼連結照舊保留。做法是啟動程式 `entry.cjs` 一律把 `OMB_PRODUCT_REPOSITORY` 設成本 repo（核心 0.1.219 起支援），`tests/smoke.sh` 會從 `/api/brand` 核對。帳號頁標題等其他字樣由 HA 映像的品牌層處理，這裡沿用。
 - 升級前照舊：停寫、另存冷備份，並以 0.1.7-1 實測還原一次。0.1.208 到 0.1.219 沒有新的資料格式轉換，但回到 0.1.7-1 仍需要升級前的那份備份。
 
 ## 0.1.7-1
