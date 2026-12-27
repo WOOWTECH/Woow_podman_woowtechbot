@@ -74,8 +74,8 @@ check "document_read tools are present (pdftotext, openpyxl, prlimit)" in_box sh
 check "the browser is present" in_box sh -c 'test -x "$AGENT_BROWSER_EXECUTABLE_PATH"'
 check "GET /api/health is 200 on the entrance" test "$(status "$base/api/health")" = 200
 # From core 0.1.219 the About dialog's releases and feedback links come from /api/brand: they must
-# open this repository, not the HA add-on's (entry.cjs sets OMB_PRODUCT_REPOSITORY). Older cores
-# have no such links.
+# open this repository, not the HA add-on's (entry.cjs sets OMB_PRODUCT_REPOSITORY), and About names
+# this package's version. Older cores have neither.
 core=$(podman inspect --format '{{index .Config.Labels "io.woowtech.core.version"}}' woowtechbot 2>/dev/null || true)
 if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 1, 219) else 1)' "${core:-0}" 2>/dev/null; then
   repo=$(curl -s --max-time 10 "$base/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository", ""))' 2>/dev/null || true)
@@ -83,6 +83,14 @@ if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split("."));
     ok "About and help open this repository's releases and issues ($repo)"
   else
     bad "/api/brand names repository '${repo:-none}', want https://github.com/WOOWTECH/Woow_podman_woowtechbot"
+  fi
+  # About's first line: "woowtechbot <this package's version> (core OpenMausBot <core>)" (OMB_EDITION_VERSION in the image).
+  want_edition=$(podman inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' woowtechbot 2>/dev/null || true)
+  edition=$(curl -s --max-time 10 "$base/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("editionVersion", ""))' 2>/dev/null || true)
+  if [[ -n $edition && $edition == "$want_edition" ]]; then
+    ok "About names this package's version ($edition, core $core)"
+  else
+    bad "/api/brand editionVersion '${edition:-none}', want the image version '${want_edition:-unknown}'"
   fi
 else
   ok "core ${core:-unknown} has no About releases/feedback links to check"

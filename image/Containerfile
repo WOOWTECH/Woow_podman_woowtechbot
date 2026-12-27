@@ -31,6 +31,9 @@ RUN test "$BASE_IMAGE" = 'sha256:d97cb3978c33c29ae2c45036c7c96af9e1bc39900952491
     command -v ffmpeg && command -v ffprobe && command -v libreoffice && \
     command -v espeak-ng && espeak-ng --version
 ENV PATH="/opt/woowtechbot-antigravity:${PATH}"
+# About (core 0.1.219 and later) reads "woowtechbot <version> (core OpenMausBot <core version>)" from
+# OMB_EDITION_VERSION: this package's version (VERSION, e.g. 0.1.8-1), not the HA add-on's that the base sets.
+ENV OMB_EDITION_VERSION="${WTB_VERSION}"
 LABEL io.woowtech.app="woowtechbot" org.opencontainers.image.version="${WTB_VERSION}" \
       io.woowtech.base-image="${BASE_IMAGE}" \
       org.opencontainers.image.source="https://github.com/WOOWTECH/Woow_podman_woowtechbot"
