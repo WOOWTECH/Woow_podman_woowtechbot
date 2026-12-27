@@ -4,7 +4,11 @@ name: runner real-host test (test branch only)
 # candidate -> smoke / About / repository link -> derivative file smokes -> 0.1.8-1 backup and restore ->
 # rollback drill -> uninstall --purge. The script is .github/runner-realtest/vm-test.sh, run as the runner user
 # (rootless Podman, systemd user manager, linger). Only result.json, steps.jsonl and the step logs are uploaded.
+# GitHub only dispatches workflows that exist on the default branch, and this file must never be on main,
+# so a push to this one test branch (and nothing else: no main, no pull_request) also starts it.
 on:
+  push:
+    branches: [test/runner-realtest-20261227]
   workflow_dispatch:
     inputs:
       ha_run_id:
@@ -18,7 +22,7 @@ permissions:
 
 concurrency:
   group: runner-realtest
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   realtest:
@@ -51,7 +55,7 @@ jobs:
         with:
           name: ha-0.1.8-candidate-amd64
           repository: WOOWTECH/Woow_ha_woowtechbot_add_on
-          run-id: ${{ inputs.ha_run_id }}
+          run-id: ${{ inputs.ha_run_id || '52045552095' }}
           github-token: ${{ github.token }}
           path: /home/runner/ha-candidate
 
