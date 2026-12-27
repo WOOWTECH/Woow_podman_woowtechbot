@@ -187,8 +187,31 @@ PY
   return $rc
 }
 marker_file() { podman exec woowtechbot cat /data/vm-test-marker.txt 2>/dev/null; }
-health_version() {
-  curl -s --max-time 10 "$BASE/api/health" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null
+json_key() { python3 -I -c 'import json,sys
+try: print(json.loads(sys.argv[1]).get(sys.argv[2], ""))
+except Exception: print("")' "$1" "$2"; }
+# get_health_version REPO: sets HV to the core version from /api/health and HV_SRC to where it came from.
+# The entrance may answer /api/health without a version to an unpaired caller (12-27 runner run: empty), so
+# it asks again with a paired session through the entrance (what the About dialog sees), and last inside
+# the container on the app port (like the HA trial's brand check).
+get_health_version() {
+  local repo=$1 body
+  HV='' HV_SRC=''
+  body=$(curl -s --max-time 10 "$BASE/api/health")
+  say "entrance /api/health (unpaired): ${body:0:300}"
+  HV=$(json_key "$body" version) HV_SRC='entrance unpaired'
+  if [[ -z $HV ]] && api_login "$repo"; then
+    body=$(api "$BASE/api/health")
+    say "entrance /api/health (paired session): ${body:0:300}"
+    HV=$(json_key "$body" version) HV_SRC='entrance paired session'
+    api_logout "$repo"
+  fi
+  if [[ -z $HV ]]; then
+    body=$(podman exec woowtechbot node -e 'fetch("http://127.0.0.1:8799/api/health").then(r => r.text()).then(t => console.log(t)).catch(() => process.exit(1))' 2>/dev/null)
+    say "container 127.0.0.1:8799/api/health: ${body:0:300}"
+    HV=$(json_key "$body" version) HV_SRC='inside the container'
+  fi
+  [[ -n $HV ]] || HV_SRC=none
 }
 
 # data_check WHAT: the marker bot (when it was made) and the marker file are there.
@@ -320,8 +343,10 @@ s_install_017() {
   (cd "$V017" && scripts/install.sh --accept-defaults) || return 1
   set_base
   [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.7-1)" ]] || fail "running image is not 0.1.7-1" || return 1
-  VERSION_017=$(health_version)
-  DETAIL="installed 0.1.7-1, core $VERSION_017"
+  get_health_version "$V017"
+  VERSION_017=$HV
+  [[ -n $VERSION_017 ]] || fail "installed 0.1.7-1 but no core version from /api/health anywhere" || return 1
+  DETAIL="installed 0.1.7-1, core $VERSION_017 ($HV_SRC)"
 }
 
 s_smoke_017() { smoke "$V017"; }
@@ -373,9 +398,9 @@ s_smoke_018() { smoke "$V018"; }
 
 s_checks_018() {
   local v repo title
-  v=$(health_version)
-
-  [[ $v == 0.1.219 ]] || fail "/api/health version $v, want 0.1.219" || return 1
+  get_health_version "$V018"
+  v=$HV
+  [[ $v == 0.1.219 ]] || fail "/api/health version '$v' ($HV_SRC), want 0.1.219" || return 1
   repo=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository",""))')
   [[ $repo == "$PODMAN_REPO_WEB" ]] || fail "/api/brand repository '$repo'" || return 1
   # The account page title (settings.scope.account); upstream's own account service strings keep MausBot.
@@ -385,7 +410,7 @@ s_checks_018() {
   [[ $title != *MausBot* ]] || fail "account title still says MausBot: $title" || return 1
   podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
   data_check "after upgrade" "$V018" || return 1
-  DETAIL="core $v (About), releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
+  DETAIL="core $v ($HV_SRC), releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
 }
 
 s_derivative() {
@@ -416,7 +441,8 @@ s_rollback() {
   grep -q 'backup uses' "$OUT/logs/rollback-refusal.txt" || fail "refusal of the 0.1.8-1 backup had another reason" || return 1
   (cd "$V017" && scripts/restore.sh "$B/age-017" --identity "$PRIV/age-identity" --yes) || fail "restore of the pre-upgrade age backup" || return 1
   podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the rollback restore" || return 1
-  [[ $(health_version) == "$VERSION_017" ]] || fail "core after rollback is $(health_version), want $VERSION_017" || return 1
+  get_health_version "$V017"
+  [[ -n $HV && $HV == "$VERSION_017" ]] || fail "core after rollback is '$HV' ($HV_SRC), want $VERSION_017" || return 1
   if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-upgrade file survived the rollback restore" || return 1; fi
   data_check "after rollback" "$V017" || return 1
   DETAIL="0.1.7-1 reinstalled, 0.1.8-1 backup refused, pre-upgrade age backup restored, core $VERSION_017; $DETAIL"
