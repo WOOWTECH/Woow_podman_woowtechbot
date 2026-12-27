@@ -3,22 +3,9 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
-## Unreleased
+## 0.1.8-1
 
-- Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
-  change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
-  restarted again and again by systemd in that time (new settings that make the app exit right after it starts)
-  now counts as a failed run and is rolled back (2.0.7 could not see it). A run that restarts units therefore takes
-  about 15 seconds longer. The settings page no longer lists units this host does not have, or oneshot jobs a
-  timer runs, as "waiting for a restart". Coming from 2.0.4, this also brings 2.0.5-2.0.7: custom env names are compared in their canonical form
-  too (2.0.5), first-install fields stay protected when the install markers cannot be confirmed (2.0.6),
-  `podman secret create` leaves out `--replace` for a missing secret (podman 4.9.3 refuses it), and a failed
-  settings run puts the changed env keys back and applies them again (page: 已回退) (2.0.7). Requires a Cockpit that binds replays for engine 2.0.8
-  (`BOUND_REPLAY_ENGINES`): update Cockpit first. The image and VERSION are unchanged.
-
-## 0.1.8-1（候選：HA 0.1.8 發布後才固定基底）
-
-應用程式核心從 0.1.207 更新到上游 OpenMausBot 0.1.219，沿用同一套 woowtechbot 補丁（品牌、關於頁、繁體中文、整合修正、檔案產生與預覽、工作區暫存、訊息下載沙盒）。基底仍是 HA 外掛同版映像，`VERSION`、`config/ha-base.json` 與各處固定值要等 HA 0.1.8 發布後，由 `scripts/prepare-ha-upgrade.py` 依發布紀錄一次產生。
+應用程式核心從 0.1.207 更新到上游 OpenMausBot 0.1.219，沿用同一套 woowtechbot 補丁（品牌、關於頁、繁體中文、整合修正、檔案產生與預覽、工作區暫存、訊息下載沙盒）。基底固定為 HA 外掛 0.1.8 的 amd64 映像，安裝時依發布紀錄核對全部 41 層；`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py` 依發布紀錄一次產生，`config/core.lock.json` 與 HA 0.1.8 的鎖檔逐位元組相同。
 
 上游 0.1.208 到 0.1.219 帶進來、與這個版本有關的變更：
 
@@ -35,6 +22,16 @@ the revision of this repo's packaging on it.
 - CI 的 `base-image` 工作在建好 Podman 映像後，取所採用 HA 版本同一個 commit 的檔案產生與檔案交付 smoke（`scripts/file-generation-smoke.py`、`scripts/file-delivery-smoke.mjs`），以套件自己的啟動程式和範例設定，在無網路、用全新暫存資料卷的容器裡跑一遍（`tests/derivative-file-smokes.sh`）。只建置，不推送映像。
 - 品牌：應用程式「關於」裡的 GitHub 與「版本發布」連結、說明選單的「新功能」「傳送意見回饋」改連本 repo（WOOWTECH/Woow_podman_woowtechbot 的首頁、Releases 與 Issues），不再連 HA 外掛；「關於」另有一個「OpenMausBot」連結連到上游，文件與授權仍連上游，「以 OpenMausBot 開放原始碼專案為基礎打造（Apache License 2.0）」的聲明保留。做法是啟動程式 `entry.cjs` 一律把 `OMB_PRODUCT_REPOSITORY` 設成本 repo（核心 0.1.219 起支援），`tests/smoke.sh` 會從 `/api/brand` 核對。帳號頁標題等其他字樣由 HA 映像的品牌層處理，這裡沿用。
 - 品牌：「關於」第一行顯示本套件的版本與核心版本，例如「woowtechbot 0.1.8-1（核心 OpenMausBot 0.1.219）」。`image/Containerfile` 以 `ENV OMB_EDITION_VERSION="${WTB_VERSION}"`（即 `VERSION`）蓋過 HA 映像設的外掛版號；`scripts/verify-adopted-image.py` 在安裝時確認映像的 `OMB_EDITION_VERSION` 等於要安裝的版本，`tests/smoke.sh` 從 `/api/brand` 的 `editionVersion` 核對。
+- Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
+  change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
+  restarted again and again by systemd in that time (new settings that make the app exit right after it starts)
+  now counts as a failed run and is rolled back (2.0.7 could not see it). A run that restarts units therefore takes
+  about 15 seconds longer. The settings page no longer lists units this host does not have, or oneshot jobs a
+  timer runs, as "waiting for a restart". Coming from 2.0.4, this also brings 2.0.5-2.0.7: custom env names are compared in their canonical form
+  too (2.0.5), first-install fields stay protected when the install markers cannot be confirmed (2.0.6),
+  `podman secret create` leaves out `--replace` for a missing secret (podman 4.9.3 refuses it), and a failed
+  settings run puts the changed env keys back and applies them again (page: 已回退) (2.0.7). Requires a Cockpit that binds replays for engine 2.0.8
+  (`BOUND_REPLAY_ENGINES`): update Cockpit first.
 - 升級前照舊：停寫、另存冷備份，並以 0.1.7-1 實測還原一次。0.1.208 到 0.1.219 沒有新的資料格式轉換，但回到 0.1.7-1 仍需要升級前的那份備份。
 
 ## 0.1.7-1

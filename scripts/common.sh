@@ -18,8 +18,8 @@ CONTAINERS=("woowtechbot:woowtechbot.service" "woowtechbot-tunnel:woowtechbot-tu
 ENV_CREDENTIAL_ALLOW=''
 # Keep the local config ID separate from the GHCR manifest digest in config/ha-base.json.
 # The offline build uses this immutable ID. See docs/rc33-base.md.
-WTB_BASE_TAG=verified-ha-import:0.1.7
-WTB_BASE_IMAGE=sha256:d97cb3978c33c29ae2c45036c7c96af9e1bc39900952491611cd5ccbf9107386
+WTB_BASE_TAG=verified-ha-import:0.1.8
+WTB_BASE_IMAGE=sha256:dc02c604c3b3b54ddb7916f825e6ec9e39eb4ac38813f1ee7ea8b5a2f5b45649
 # the local image: one tag per repo VERSION, so an upgrade keeps the previous image for rollback
 WTB_VERSION=$(cat "$REPO/VERSION")
 WTB_IMAGE=localhost/woowtechbot-podman:$WTB_VERSION

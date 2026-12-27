@@ -1,6 +1,6 @@
 # woowtechbot for Podman
 
-套件 `0.1.7-1` 使用 [HA 0.1.7 的固定映像](config/ha-base.json) 和 [0.1.207 共用核心](config/core.lock.json)。安裝時核對發布紀錄、架構、映像識別碼與全部 41 層的雜湊及順序。實機紀錄保留當時測試的版號。
+套件 `0.1.8-1` 使用 [HA 0.1.8 的固定映像](config/ha-base.json) 和 [0.1.219 共用核心](config/core.lock.json)。安裝時核對發布紀錄、架構、映像識別碼與全部 41 層的雜湊及順序。實機紀錄保留當時測試的版號。
 
 woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://github.com/milind-soni/OpenMausBot) 開源專案（Apache-2.0）。這個 repo 讓它以 rootless Podman（Quadlet、systemd --user）在自己的 Linux 主機上執行。功能以 woowtechbot 的 Home Assistant 外掛版與 WOOW PaaS 雲端服務版為準，三個版本要一致。
 
@@ -10,7 +10,7 @@ woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://gith
 
 ## 它怎麼運作
 
-Podman 版直接執行 HA 外掛 0.1.7 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
+Podman 版直接執行 HA 外掛 0.1.8 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
 2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
@@ -21,7 +21,7 @@ Podman 版直接執行 HA 外掛 0.1.7 的映像（以 `scripts/common.sh` 的�
 
 - x86_64 主機（映像只有 amd64）、rootless Podman 4.9 以上（Ubuntu 24.04）、systemd user 與 linger。
 - 映像約 6.6 GiB，資料建議至少留 20 GB；容器預設上限 4 GiB 記憶體、2 核。
-- [升級前的備份與復原](docs/core-upgrade.md)說明資料格式限制。首次啟動 0.1.207 之前，請先停寫、另存冷備份，並在隔離環境以原版實測還原。
+- [升級前的備份與復原](docs/core-upgrade.md)說明資料格式限制。首次啟動 0.1.219 之前，請先停寫、另存冷備份，並在隔離環境以原版實測還原。
 
 ## 安裝
 
@@ -278,7 +278,7 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 ## 更新與移除
 
 - 更新：拉新版本的 repo 後執行 `scripts/install.sh`。舊版的本機映像會保留，方便退回。
-- 從 0.1.7-1 更新到 0.1.8-1（應用程式核心 0.1.219，候選中，HA 0.1.8 發布後才固定基底）：先 `scripts/backup.sh` 做冷備份，用 `scripts/restore.sh 備份目錄 --verify-only` 確認可讀，再切到新版 checkout 執行 `scripts/install.sh`。新版本機映像標籤是 `localhost/woowtechbot-podman:0.1.8-1`，0.1.7-1 的映像會保留。要退回時切回 0.1.7-1 的 checkout 執行 `scripts/install.sh`，再用升級前那份備份 `scripts/restore.sh`；還原只接受同一個 HA 映像版本的備份，所以 0.1.8-1 之後產生的備份不能還原到 0.1.7-1。
+- 從 0.1.7-1 更新到 0.1.8-1（應用程式核心 0.1.219）：先 `scripts/backup.sh` 做冷備份，用 `scripts/restore.sh 備份目錄 --verify-only` 確認可讀，再切到新版 checkout 執行 `scripts/install.sh`。新版本機映像標籤是 `localhost/woowtechbot-podman:0.1.8-1`，0.1.7-1 的映像會保留。要退回時切回 0.1.7-1 的 checkout 執行 `scripts/install.sh`，再用升級前那份備份 `scripts/restore.sh`；還原只接受同一個 HA 映像版本的備份，所以 0.1.8-1 之後產生的備份不能還原到 0.1.7-1。
 - 移除：執行 `scripts/uninstall.sh`，資料磁碟、密鑰與設定都會保留；加 `--purge` 才會刪除，刪除前會先做一份最後備份。
 
 ## 已知限制
