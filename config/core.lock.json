@@ -2,15 +2,15 @@
   "upstream_version": "0.1.219",
   "upstream_commit": "134287231845c07d3a8129e413a1346f06d968f6",
   "port_base_commit": "8272d0db8a60989348767f5546c5df16beae98b3",
-  "port_commit": "8f87e5f1e913cc11891030bb3b4e5c1556760816",
-  "port_tree": "7cea58f01c98625774abae3b4ee69e3ada3c6502",
-  "port_listing_sha256": "1e8945c189376ccbe84dfb709fb8479a45819c714d9b4450ff6a8ec80e67d15d",
+  "port_commit": "4d8c999646fb536bf727c044dd7c064eaac3597b",
+  "port_tree": "7868c4d277a08d07e688fd9b22a69a3e40e07b9d",
+  "port_listing_sha256": "b141c8b83426cf10fddef6179b572f870be1362cef663688cf7af929e81be5d0",
   "patches": {
     "0006-brand-code.patch": "b33d3e0d6657745e82256a2ab8e728539704829a288007d0a4e0af82d6d0026e",
-    "0007-about-attribution.patch": "d926e7f69a40acaa9db5949f723d6c4872ec3579d4bb82fa1292174242dd961c",
-    "0020-zh-tw-translations.patch": "ade5e853ae3182f582d11460c50ebc57704d736575f7e98478822967865708d8",
-    "0021-219-integration.patch": "63e3cf1fb364be5da533cbea4a1950213017971036ac4765ddf22498191e8764",
-    "0032-rich-file-generation-and-previews.patch": "f2fd23aaef6cbe195b228b37d9fea4ea62112ae525c3e339950387880eb3f2de",
+    "0007-about-attribution.patch": "b1cfc28b17e81923d51749fd3cdd8a54d22ed58de3eb9cccd72794aef7759e3c",
+    "0020-zh-tw-translations.patch": "54b0a29efb2ced187c755a1480d7f6fdd9514e1a78ac68b84d9c8e5527486a5f",
+    "0021-219-integration.patch": "6d352fcf8ec10a3a975dcc588c5baebbd1453d17a36476939dfa5443daaaa3e7",
+    "0032-rich-file-generation-and-previews.patch": "05be775c8eae6649c3885a6e470a65187d6948f4a2c3594676ab834fde6d1dcc",
     "0037-workspace-cli-temp.patch": "67407d3e84adf4c084ed7e5ca73045df201cd8cf49c0f18a0f004ca79df26995",
     "0038-message-download-sandbox.patch": "6a33b88fa89b0758569d2653e1042cb55ae24a6f77543a358e1087b860453d93"
   },
@@ -24,9 +24,9 @@
     "assets/woowtechbot-icon.svg": "4a991ddc765b7965f9a8ce2b5fd4ccaaf72af25e431a9fa1a20e0437d66d0d60",
     "rebrand/literals.mjs": "2b77e4c12e8ca01724916de5cd10a09ecb1911b7c235347e9286b96744051de3",
     "rebrand/rebrand.mjs": "19a71c5a6625a61e833910b2ff80c8365b1d0cf88a6b9ce99cdf2de0d720fef4",
-    "rebrand/rules.mjs": "3de6e8d68cdd3fefe04224525562bb6d3d1e964bc89554e2b353c8642201c485",
+    "rebrand/rules.mjs": "37c3147fa5b64bc4d8ab89de8487cc7e92a814dc3dda0dc4360741449b49c05f",
     "rebrand.sh": "c4659f447414827005f8e1d166976ab09ae65e93e46fa472e5ed127b94f60ebf",
-    "scan-brand.mjs": "dc905b4a004243327b5be8c04162bf8905b9fd9f75389488965c2449bcd06f1d"
+    "scan-brand.mjs": "a8e7c151c0f0b8602de52c7d9b7ec9680f27ea5502183507ec79863892d86dd8"
   },
   "notices": {
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
