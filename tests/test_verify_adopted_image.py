@@ -102,6 +102,12 @@ class ConfigChecks(unittest.TestCase):
             ('another user', edit(['Config', 'User'], 'maus'), r'User'),
             ('runtime directory not first on PATH', env(['PATH=/usr/bin:/opt/woowtechbot-antigravity']), r'PATH'),
             ('no PATH', env(['NODE_ENV=production']), r'PATH'),
+            ('no edition version', env(['PATH=/opt/woowtechbot-antigravity:/usr/bin']), r'OMB_EDITION_VERSION is not set'),
+            ('the HA add-on\'s edition version', env(['PATH=/opt/woowtechbot-antigravity:/usr/bin', 'OMB_EDITION_VERSION=0.1.8']),
+             r'OMB_EDITION_VERSION is 0\.1\.8, expected'),
+            ('an edition version overridden later', env(['PATH=/opt/woowtechbot-antigravity:/usr/bin',
+                                                         'OMB_EDITION_VERSION=' + VERSION, 'OMB_EDITION_VERSION=9.9.9']),
+             r'OMB_EDITION_VERSION is 9\.9\.9'),
             ('a base layer replaced', replace_layer, r'base layers'),
             ('the last base layer replaced', layers(base_layers()[:-1] + ['sha256:' + '8' * 64]), r'base layers'),
             ('fewer layers than the base', layers(base_layers()[:-1]), r'base layers'),
@@ -362,6 +368,7 @@ class StayInStepWithTheRest(unittest.TestCase):
         text = self.containerfile()
         self.assertIn('CMD ' + json.dumps(module.CMD), text)
         self.assertIn('ENV PATH="/opt/woowtechbot-antigravity:${PATH}"', text)
+        self.assertIn('ENV OMB_EDITION_VERSION="${WTB_VERSION}"', text)
 
     def test_directories_are_the_ones_the_containerfile_fills(self):
         text = self.containerfile()

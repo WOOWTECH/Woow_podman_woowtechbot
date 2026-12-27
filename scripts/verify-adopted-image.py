@@ -116,6 +116,11 @@ def check_config(documents, *, image_id, version, base_image):
     paths = [entry[5:] for entry in env if isinstance(entry, str) and entry.startswith('PATH=')] if isinstance(env, list) else []
     if not paths or paths[-1].split(':')[0] != RUNTIME_PATH:
         raise VerifyError(f'PATH must start with {RUNTIME_PATH}, it is {_safe(paths[-1]) if paths else "not set"}')
+    # About shows this package's version (image/Containerfile sets OMB_EDITION_VERSION from WTB_VERSION).
+    editions = [entry[20:] for entry in env if isinstance(entry, str) and entry.startswith('OMB_EDITION_VERSION=')] \
+        if isinstance(env, list) else []
+    if not editions or editions[-1] != version:
+        raise VerifyError(f'OMB_EDITION_VERSION is {_safe(editions[-1]) if editions else "not set"}, expected {_safe(version)}')
     rootfs = doc.get('RootFS')
     layers = rootfs.get('Layers') if isinstance(rootfs, dict) and rootfs.get('Type') == 'layers' else None
     if not isinstance(layers, list) or not all(isinstance(layer, str) and DIFF_ID.fullmatch(layer) for layer in layers):

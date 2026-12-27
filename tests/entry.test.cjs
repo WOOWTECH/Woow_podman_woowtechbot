@@ -126,6 +126,12 @@ test("What's new and Send feedback open this edition's repository, not the HA ad
   }
 });
 
+test("About's version line: the image's OMB_EDITION_VERSION reaches the add-on unchanged", () => {
+  // image/Containerfile sets it from VERSION over the HA image's value; entry.cjs passes it on as is.
+  assert.equal(entry.addonEnvironment({ OMB_EDITION_VERSION: '0.1.8-1' }, 'auto').OMB_EDITION_VERSION, '0.1.8-1');
+  assert.equal(Object.hasOwn(entry.addonEnvironment({}, 'auto'), 'OMB_EDITION_VERSION'), false);
+});
+
 test('the add-on validators run and name the setting', () => {
   const base = entry.buildOptions({ WTB_PUBLIC_URL: 'https://bot.example.com' }, noSecrets);
   entry.validateWithAddon(base, ADDON);
