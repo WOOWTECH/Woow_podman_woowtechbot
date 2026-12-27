@@ -1,0 +1,460 @@
+#!/usr/bin/env bash
+# vm-test.sh: woowtechbot Podman edition, real-host test of 0.1.7-1 (main) -> 0.1.8-1 (trial on the
+# unpublished HA 0.1.8 candidate, core OpenMausBot 0.1.219), run INSIDE a disposable Ubuntu 24.04
+# VM as an ordinary sudo user (cloud-init user "tester"). Never run it on a real host: it installs,
+# upgrades, restores, rolls back and finally purges the woowtechbot Podman install of this user.
+#
+# Inputs (environment; defaults in brackets):
+#   WTB_HA_ARCHIVE   docker-archive of the HA 0.1.8 candidate, zstd   [~/ha-candidate/ha-candidate-amd64.tar.zst]
+#   WTB_HA_META      its metadata json from the HA trial run          [~/ha-candidate/ha-candidate.json]
+#                    keys: config_id, ha_commit, run_id, version, archive_sha256, podman_commit
+#   WTB_TRIAL_REF    Podman commit to upgrade to (the trial branch)    [podman_commit from WTB_HA_META]
+#   WTB_MAIN_REF     Podman 0.1.7-1 commit (main)                      [996b39e4aefaa56dfa34448a88fd4404e9e22c1e]
+#   WTB_REPO_URL     [https://github.com/WOOWTECH/Woow_podman_woowtechbot.git]
+#   WTB_HA_REPO_URL  [https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git]
+#   WTB_OUT          results, logs, backups key                        [~/vm-test-out]
+#   WTB_KEEP_ARCHIVE 1 keeps the archive after loading it              [0]
+#   WTB_I_AM_TEST_VM 1 declares this machine a disposable test VM; without it the hostname must
+#                    start with "wtb-podman", otherwise the script stops before doing anything
+#
+# Run:   nohup bash ~/vm-test.sh > ~/vm-test-run.log 2>&1 &
+# Watch: cat ~/vm-test-out/result.json   (rewritten after every step; "state": running|done)
+#
+# The 0.1.8-1 checkout is the trial branch plus the pins scripts/prepare-ha-upgrade.py writes for
+# the loaded candidate (the same release recipe the real 0.1.8-1 commit will use, fed with a
+# receipt made from the local image instead of the registry). It is committed only in this VM.
+# No step prints a pairing code, cookie or key. The age key is a test key made here.
+set -uo pipefail
+umask 022
+
+# Hard guard, before anything else: only a disposable test VM may run this (it purges the install).
+VM_HOST=$(uname -n 2>/dev/null)
+if [[ ${WTB_I_AM_TEST_VM:-} != 1 && $VM_HOST != wtb-podman* ]]; then
+  echo "vm-test: refusing to run on '${VM_HOST:-unknown}': not a test VM (hostname must start with" \
+    "wtb-podman, or set WTB_I_AM_TEST_VM=1 inside the disposable VM)" >&2
+  exit 3
+fi
+
+OUT=${WTB_OUT:-$HOME/vm-test-out}
+HA_ARCHIVE=${WTB_HA_ARCHIVE:-$HOME/ha-candidate/ha-candidate-amd64.tar.zst}
+HA_META=${WTB_HA_META:-$HOME/ha-candidate/ha-candidate.json}
+MAIN_REF=${WTB_MAIN_REF:-996b39e4aefaa56dfa34448a88fd4404e9e22c1e}
+REPO_URL=${WTB_REPO_URL:-https://github.com/WOOWTECH/Woow_podman_woowtechbot.git}
+HA_REPO_URL=${WTB_HA_REPO_URL:-https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git}
+PODMAN_REPO_WEB=https://github.com/WOOWTECH/Woow_podman_woowtechbot
+SRC=$OUT/src V017=$OUT/src/podman-0.1.7-1 V018=$OUT/src/podman-0.1.8-1 HA=$OUT/src/ha
+PRIV=$OUT/private B=$OUT/backups
+STEPS=$OUT/steps.jsonl RESULT=$OUT/result.json
+BACKUP_ROOT=$HOME/.local/share/woow-backups/woowtechbot
+
+if [[ -e $OUT/steps.jsonl ]]; then
+  echo "vm-test: $OUT already has a run; move it away first (one run per VM)" >&2
+  exit 2
+fi
+mkdir -p "$OUT/logs" "$SRC" "$B"
+mkdir -p "$PRIV"
+chmod 700 "$PRIV"
+chmod 700 "$B"
+: >"$STEPS"
+STARTED=$(date -u +%FT%TZ)
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
+
+# ---- bookkeeping ------------------------------------------------------------------------------
+CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-}
+MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_017=''
+DETAIL='' STOPPED=''
+n=0
+
+write_result() {
+  python3 -I - "$STEPS" "$RESULT" "$1" "$STARTED" "$CONFIG_ID" "$HA_COMMIT" "$RUN_ID" "$MAIN_REF" "$TRIAL_REF" "$STOPPED" <<'PY'
+import json, sys, platform, datetime
+steps_file, out, state, started, config_id, ha_commit, run_id, main_ref, trial_ref, stopped = sys.argv[1:]
+steps = [json.loads(l) for l in open(steps_file) if l.strip()]
+count = {k: sum(1 for s in steps if s['status'] == k) for k in ('pass', 'fail', 'skip')}
+doc = {
+  'schema': 'woowtechbot-podman-vm-test-v1', 'state': state, 'started': started,
+  'updated': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+  'host': {'kernel': platform.release(), 'machine': platform.machine()},
+  'inputs': {'ha_config_id': config_id, 'ha_commit': ha_commit, 'ha_run_id': run_id,
+             'podman_main_ref': main_ref, 'podman_trial_ref': trial_ref},
+  'summary': count, 'stopped_at': stopped or None,
+  'overall': ('pass' if state == 'done' and count['fail'] == 0 and not stopped else
+              'running' if state == 'running' else 'fail'),
+  'steps': steps,
+}
+try:
+    doc['host']['os'] = dict(l.rstrip('\n').split('=', 1) for l in open('/etc/os-release') if '=' in l).get('PRETTY_NAME', '').strip('"')
+except OSError:
+    pass
+tmp = out + '.tmp'
+json.dump(doc, open(tmp, 'w'), ensure_ascii=False, indent=1)
+import os; os.replace(tmp, out)
+PY
+}
+
+# step NAME CRITICAL FUNCTION: run FUNCTION, its output to logs/NN-NAME.log; DETAIL is its summary.
+step() {
+  local name=$1 critical=$2 fn=$3 log status t0 rc
+  n=$((n + 1))
+  log=$OUT/logs/$(printf '%02d' "$n")-$name.log
+  if [[ -n $STOPPED ]]; then
+    python3 -I -c 'import json,sys; print(json.dumps({"n": int(sys.argv[1]), "name": sys.argv[2], "status": "skip", "seconds": 0, "detail": "not run: stopped at " + sys.argv[3]}))' \
+      "$n" "$name" "$STOPPED" >>"$STEPS"
+    write_result running
+    return 0
+  fi
+  DETAIL='' t0=$(date +%s)
+  printf '[%s] %s ...\n' "$(date -u +%T)" "$name"
+  "$fn" >"$log" 2>&1
+  rc=$?
+  if ((rc == 0)); then status=pass; else status=fail; fi
+  printf '[%s] %s: %s %s\n' "$(date -u +%T)" "$name" "$status" "$DETAIL"
+  python3 -I -c 'import json,sys; print(json.dumps({"n": int(sys.argv[1]), "name": sys.argv[2], "status": sys.argv[3], "seconds": int(sys.argv[4]), "detail": sys.argv[5], "log": sys.argv[6]}, ensure_ascii=False))' \
+    "$n" "$name" "$status" "$(($(date +%s) - t0))" "$DETAIL" "$log" >>"$STEPS"
+  if [[ $status == fail && $critical == 1 ]]; then STOPPED=$name; fi
+  write_result running
+  return 0
+}
+
+# ---- helpers ----------------------------------------------------------------------------------
+say() { printf '%s\n' "$*"; }
+fail() { DETAIL="${DETAIL:+$DETAIL; }$*"; say "FAIL: $*"; return 1; }
+running_image() { podman inspect --format '{{.Image}}' woowtechbot 2>/dev/null; }
+image_id() { podman image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+http() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@"; }
+
+set_base() {
+  local env=$HOME/.config/woowtechbot/woowtechbot.env bind port
+  bind=$(sed -n 's/^WOOW_WTB_BIND=//p' "$env" | tail -1)
+  port=$(sed -n 's/^WOOW_WTB_PORT=//p' "$env" | tail -1)
+  [[ $bind == 0.0.0.0 || -z $bind ]] && bind=127.0.0.1
+  BASE=http://$bind:${port:-18799}
+}
+
+# smoke REPO: that version's tests/smoke.sh; passes only with no FAIL line and exit 0.
+smoke() {
+  local repo=$1 out rc okc failc
+  out=$("$repo/tests/smoke.sh" 2>&1)
+  rc=$?
+  say "$out"
+  okc=$(grep -c '^ok ' <<<"$out")
+  failc=$(grep -c '^FAIL ' <<<"$out")
+  DETAIL="smoke ok $okc, FAIL $failc, exit $rc"
+  ((rc == 0 && failc == 0 && okc > 0))
+}
+
+# Pairs one browser session for this script (cookie jar in $PRIV), like tests/smoke.sh does.
+api_login() {
+  local repo=$1 code
+  rm -f "$JAR"
+  "$repo/scripts/pair.sh" browser --json >"$PRIV/code.json" || return 1
+  python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); open(sys.argv[2],"w").write(json.dumps({"code": d["code"], "cookie": True, "label": "vm-test"}))' \
+    "$PRIV/code.json" "$PRIV/body.json" || return 1
+  code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -c "$JAR" -b "$JAR" -H 'content-type: application/json' \
+    --data @"$PRIV/body.json" "$BASE/api/auth/pair")
+  rm -f "$PRIV/code.json" "$PRIV/body.json"
+  [[ $code == 200 ]] || { say "pairing redeem answered $code"; return 1; }
+}
+api() { curl -s --max-time 30 -b "$JAR" -c "$JAR" -H "Origin: $BASE" -H 'content-type: application/json' "$@"; }
+api_logout() {
+  local repo=$1
+  api -o /dev/null --data '{}' "$BASE/api/auth/logout" || :
+  "$repo/scripts/pair.sh" cancel all >/dev/null 2>&1 || :
+  rm -f "$JAR"
+}
+
+# bot_listed REPO: 0 when GET /api/bots lists a bot named $MARKER.
+bot_listed() {
+  local repo=$1 rc
+  api_login "$repo" || return 2
+  api "$BASE/api/bots" >"$PRIV/bots.json"
+  python3 -I - "$PRIV/bots.json" "$MARKER" <<'PY'
+import json, sys
+def walk(v):
+    if isinstance(v, dict):
+        if v.get('name') == sys.argv[2]: return True
+        return any(walk(x) for x in v.values())
+    if isinstance(v, list): return any(walk(x) for x in v)
+    return False
+try: doc = json.load(open(sys.argv[1]))
+except Exception: sys.exit(3)
+sys.exit(0 if walk(doc) else 1)
+PY
+  rc=$?
+  rm -f "$PRIV/bots.json"
+  api_logout "$repo"
+  return $rc
+}
+marker_file() { podman exec woowtechbot cat /data/vm-test-marker.txt 2>/dev/null; }
+health_version() {
+  curl -s --max-time 10 "$BASE/api/health" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null
+}
+
+# data_check WHAT: the marker bot (when it was made) and the marker file are there.
+data_check() {
+  local what=$1 bot file
+  file=$(marker_file)
+  [[ $file == "$MARKER" ]] || fail "$what: marker file is '${file:-missing}'" || return 1
+  if [[ $BOT_FOUND == yes ]]; then
+    bot_listed "$2"
+    bot=$?
+    ((bot == 0)) || fail "$what: marker bot not listed (rc $bot)" || return 1
+  fi
+  DETAIL="${DETAIL:+$DETAIL; }$what: marker file${BOT_FOUND:+ and bot} present"
+}
+
+# ---- steps ------------------------------------------------------------------------------------
+s_preflight() {
+  . /etc/os-release
+  [[ $VERSION_ID == 24.04 ]] || fail "need Ubuntu 24.04, got $PRETTY_NAME" || return 1
+  [[ $(uname -m) == x86_64 ]] || fail "need x86_64" || return 1
+  sudo -n true || fail "need passwordless sudo" || return 1
+  [[ -f $HA_ARCHIVE && -f $HA_META ]] || fail "HA candidate archive or metadata missing ($HA_ARCHIVE, $HA_META)" || return 1
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -q || return 1
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q podman uidmap slirp4netns passt dbus-user-session \
+    age git python3 curl zstd ca-certificates || return 1
+  if ! grep -q "^$(id -un):" /etc/subuid || ! grep -q "^$(id -un):" /etc/subgid; then
+    sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$(id -un)" || return 1
+  fi
+  sudo loginctl enable-linger "$(id -un)" || return 1
+  for _ in $(seq 30); do [[ -S $XDG_RUNTIME_DIR/bus ]] && break; sleep 1; done
+  systemctl --user show-environment >/dev/null || fail "no systemd user manager (log in over ssh as this user)" || return 1
+  podman system migrate >/dev/null 2>&1 || :
+  [[ $(podman info --format '{{.Host.Security.Rootless}}') == true ]] || fail "podman is not rootless" || return 1
+  local free_gb mem_gb
+  free_gb=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9)
+  mem_gb=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
+  ((free_gb >= 25)) || fail "only ${free_gb} GiB free in $HOME, need 25" || return 1
+  # The ghcr base of 0.1.7-1 must be reachable anonymously (install.sh pulls it by digest).
+  local tok
+  tok=$(curl -s --max-time 20 'https://ghcr.io/token?scope=repository:woowtech/amd64-woowtechbot:pull' | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')
+  [[ -n $tok ]] || fail "ghcr.io anonymous pull token refused (is the HA package public?)" || return 1
+  DETAIL="$PRETTY_NAME, podman $(podman --version | awk '{print $3}'), $(nproc) cpu, ${mem_gb} GiB RAM, ${free_gb} GiB free"
+}
+
+s_clone() {
+  read -r CONFIG_ID HA_COMMIT RUN_ID HA_VERSION meta_podman < <(python3 -I -c '
+import json,sys; d=json.load(open(sys.argv[1]))
+print(d["config_id"], d["ha_commit"], d["run_id"], d["version"], d.get("podman_commit",""))' "$HA_META") || return 1
+  [[ $CONFIG_ID =~ ^sha256:[0-9a-f]{64}$ && $HA_COMMIT =~ ^[0-9a-f]{40}$ && $RUN_ID =~ ^[0-9]+$ ]] \
+    || fail "bad metadata" || return 1
+  [[ $HA_VERSION == 0.1.8 ]] || fail "candidate version $HA_VERSION, want 0.1.8" || return 1
+  TRIAL_REF=${TRIAL_REF:-$meta_podman}
+  [[ $TRIAL_REF =~ ^[0-9a-f]{40}$ ]] || fail "no Podman trial commit (WTB_TRIAL_REF)" || return 1
+  if [[ -n $meta_podman && $meta_podman != "$TRIAL_REF" ]]; then
+    say "note: WTB_TRIAL_REF $TRIAL_REF differs from the commit the HA trial built ($meta_podman)"
+  fi
+  git clone -q "$REPO_URL" "$V017" && git -C "$V017" checkout -q --detach "$MAIN_REF" || return 1
+  git clone -q "$REPO_URL" "$V018" || return 1
+  git -C "$V018" fetch -q origin "$TRIAL_REF" 2>/dev/null || :
+  git -C "$V018" checkout -q --detach "$TRIAL_REF" || return 1
+  git clone -q --filter=blob:none --no-checkout "$HA_REPO_URL" "$HA" || return 1
+  git -C "$HA" fetch -q origin "$HA_COMMIT" 2>/dev/null || :
+  git -C "$HA" checkout -q --detach "$HA_COMMIT" || return 1
+  [[ $(cat "$V017/VERSION") == 0.1.7-1 ]] || fail "main is not 0.1.7-1" || return 1
+  cmp -s "$V018/config/core.lock.json" "$HA/core.lock.json" || fail "Podman trial core lock differs from the HA candidate's" || return 1
+  DETAIL="main $(git -C "$V017" rev-parse --short HEAD), trial $(git -C "$V018" rev-parse --short HEAD), HA $(git -C "$HA" rev-parse --short HEAD)"
+}
+
+s_ha_load() {
+  local sum lock_sha
+  sum=$(sha256sum "$HA_ARCHIVE" | cut -d' ' -f1)
+  [[ $sum == "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["archive_sha256"])' "$HA_META")" ]] \
+    || fail "archive sha256 does not match the metadata" || return 1
+  zstd -dc "$HA_ARCHIVE" | podman load || return 1
+  [[ $(image_id "$CONFIG_ID") == "${CONFIG_ID#sha256:}" ]] || fail "loaded image ID differs from $CONFIG_ID" || return 1
+  lock_sha=$(sha256sum "$V018/config/core.lock.json" | cut -d' ' -f1)
+  l() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$CONFIG_ID"; }
+  [[ $(l io.hass.version) == 0.1.8 && $(l io.woowtech.core.version) == 0.1.219 \
+    && $(l io.woowtech.core.sha256) == "$lock_sha" && $(l org.opencontainers.image.revision) == "$HA_COMMIT" ]] \
+    || fail "candidate labels: hass $(l io.hass.version), core $(l io.woowtech.core.version), core sha $(l io.woowtech.core.sha256), revision $(l org.opencontainers.image.revision)" || return 1
+  if [[ ${WTB_KEEP_ARCHIVE:-0} != 1 ]]; then rm -f -- "$HA_ARCHIVE"; fi
+  DETAIL="loaded $CONFIG_ID (HA 0.1.8, core 0.1.219, core lock ${lock_sha:0:12}, $(podman image inspect --format '{{len .RootFS.Layers}}' "$CONFIG_ID") layers)"
+}
+
+# The 0.1.8-1 pins, made by the package's own release tool from the loaded image.
+s_pins() {
+  local dir=$OUT/ha-dir work=$OUT/pins
+  rm -rf "$dir" "$work"
+  mkdir -p "$work"
+  podman save --format docker-dir -o "$dir" "$CONFIG_ID" || return 1
+  python3 -I - "$dir" "$CONFIG_ID" "$RUN_ID" "$HA_COMMIT" "$work" <<'PY' || return 1
+import hashlib, json, sys
+from pathlib import Path
+d, cid, run, commit, w = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4], Path(sys.argv[5])
+raw_m = (d / 'manifest.json').read_bytes(); m = json.loads(raw_m)
+cfg = (d / cid[7:]).read_bytes()
+assert 'sha256:' + hashlib.sha256(cfg).hexdigest() == cid, 'config blob digest'
+assert m['config']['digest'] == cid and m['config']['size'] == len(cfg), 'manifest config descriptor'
+labels = json.loads(cfg)['config']['Labels']
+assert labels['org.opencontainers.image.revision'] == commit, 'revision label'
+receipt = {'arch': 'amd64', 'release': '0.1.8', 'image': 'ghcr.io/woowtech/amd64-woowtechbot',
+           'commit': commit, 'run': run, 'manifest': 'sha256:' + hashlib.sha256(raw_m).hexdigest(),
+           'config': cid, 'layers': len(m['layers']),
+           'compressed_bytes': sum(l['size'] for l in m['layers']), 'public_manifest_config': True}
+(w / 'amd64-config.json').write_bytes(cfg); (w / 'amd64-manifest.json').write_bytes(raw_m)
+(w / 'amd64-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+print(json.dumps(receipt))
+PY
+  rm -rf "$dir"
+  (cd "$V018" && python3 -B scripts/prepare-ha-upgrade.py "$work/amd64-config.json" --manifest "$work/amd64-manifest.json" \
+    --receipt "$work/amd64-receipt.json" --release 0.1.8 --expected-config "$CONFIG_ID") >"$work/pins.patch" || return 1
+  git -C "$V018" apply "$work/pins.patch" || return 1
+  [[ $(cat "$V018/VERSION") == 0.1.8-1 ]] || fail "VERSION after the pins is $(cat "$V018/VERSION")" || return 1
+  git -C "$V018" -c user.name=vm-test -c user.email=vm-test@localhost commit -qam 'VM only: 0.1.8-1 pins for the loaded HA 0.1.8 candidate' || return 1
+  (cd "$V018" && python3 -I scripts/fetch-ha-base.py --verify-local) || fail "fetch-ha-base --verify-local" || return 1
+  DETAIL="prepare-ha-upgrade.py applied ($(git -C "$V018" diff --stat HEAD~1 | tail -1 | sed 's/^ *//')), --verify-local passes"
+}
+
+s_pins_tests() {
+  local out rc
+  out=$(cd "$V018" && python3 -B -m unittest discover -s tests -p 'test_*.py' 2>&1)
+  rc=$?
+  say "$out"
+  DETAIL="unit tests on the pinned checkout: $(tail -1 <<<"$out")"
+  return $rc
+}
+
+s_install_017() {
+  (cd "$V017" && scripts/install.sh --accept-defaults) || return 1
+  set_base
+  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.7-1)" ]] || fail "running image is not 0.1.7-1" || return 1
+  VERSION_017=$(health_version)
+  DETAIL="installed 0.1.7-1, core $VERSION_017"
+}
+
+s_smoke_017() { smoke "$V017"; }
+
+s_marker() {
+  MARKER=vmtest-$(python3 -I -c 'import secrets; print(secrets.token_hex(6))')
+  podman exec woowtechbot sh -c 'umask 077; printf "%s" "$1" > /data/vm-test-marker.txt' sh "$MARKER" || return 1
+  [[ $(marker_file) == "$MARKER" ]] || fail "marker file not written" || return 1
+  api_login "$V017" || fail "could not pair a session for the marker bot" || return 1
+  local resp code
+  resp=$(api -w '\n%{http_code}' --data "{\"name\":\"$MARKER\"}" "$BASE/api/bots")
+  code=${resp##*$'\n'}
+  api_logout "$V017"
+  say "POST /api/bots answered $code"
+  if [[ $code == 200 || $code == 201 ]]; then
+    bot_listed "$V017" && BOT_FOUND=yes
+  fi
+  [[ $BOT_FOUND == yes ]] || fail "marker bot not created (POST /api/bots $code); the marker file is still checked" || return 1
+  DETAIL="marker $MARKER: bot and file in the data volume"
+}
+
+s_backup_017() {
+  age-keygen -o "$PRIV/age-identity" >/dev/null 2>&1 || return 1
+  chmod 600 "$PRIV/age-identity"
+  local r
+  r=$(age-keygen -y "$PRIV/age-identity")
+  (cd "$V017" && scripts/backup.sh --dest "$B/plain-017") || fail "plain backup" || return 1
+  (cd "$V017" && scripts/backup.sh --dest "$B/age-017" --age-recipient "$r") || fail "age backup" || return 1
+  (cd "$V017" && scripts/restore.sh "$B/plain-017" --verify-only) || fail "plain --verify-only" || return 1
+  (cd "$V017" && scripts/restore.sh "$B/age-017" --verify-only --identity "$PRIV/age-identity") || fail "age --verify-only" || return 1
+  [[ $(stat -c %a "$B/plain-017") == 700 && $(stat -c %a "$B/age-017") == 700 ]] || fail "backup directories are not 0700" || return 1
+  systemctl --user is-active --quiet woowtechbot.service || fail "bot not running again after the backups" || return 1
+  DETAIL="plain and age backups made and verified (0700)"
+}
+
+s_upgrade() {
+  local old
+  old=$(image_id localhost/woowtechbot-podman:0.1.7-1)
+  (cd "$V018" && scripts/install.sh) || return 1
+  [[ -n $(image_id localhost/woowtechbot-podman:0.1.8-1) ]] || fail "no 0.1.8-1 image" || return 1
+  [[ $(image_id localhost/woowtechbot-podman:0.1.7-1) == "$old" ]] || fail "0.1.7-1 image was not kept" || return 1
+  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1" || return 1
+  [[ $(podman image inspect --format '{{index .Config.Labels "io.woowtech.base-image"}}' localhost/woowtechbot-podman:0.1.8-1) == "$CONFIG_ID" ]] \
+    || fail "0.1.8-1 is not built on the candidate" || return 1
+  DETAIL="upgraded to 0.1.8-1 on $CONFIG_ID; 0.1.7-1 image kept"
+}
+
+s_smoke_018() { smoke "$V018"; }
+
+s_checks_018() {
+  local v repo title
+  v=$(health_version)
+
+  [[ $v == 0.1.219 ]] || fail "/api/health version $v, want 0.1.219" || return 1
+  repo=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository",""))')
+  [[ $repo == "$PODMAN_REPO_WEB" ]] || fail "/api/brand repository '$repo'" || return 1
+  # The account page title (settings.scope.account); upstream's own account service strings keep MausBot.
+  title=$(podman exec woowtechbot sh -c 'grep -rhoF -e "\"settings.scope.account\":\"你的 {app} 帳號\"" -e "\"settings.scope.account\":\"你的 woowtechbot 帳號\"" -e "\"settings.scope.account\":\"你的 MausBot 帳號\"" /app/dist' | sort -u)
+  say "zh-TW account title: $title"
+  [[ -n $title ]] || fail "the zh-TW account title (settings.scope.account) is not in /app/dist" || return 1
+  [[ $title != *MausBot* ]] || fail "account title still says MausBot: $title" || return 1
+  podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
+  data_check "after upgrade" "$V018" || return 1
+  DETAIL="core $v (About), releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
+}
+
+s_derivative() {
+  (cd "$V018" && tests/derivative-file-smokes.sh localhost/woowtechbot-podman:0.1.8-1 "$HA") || return 1
+  DETAIL="HA $HA_COMMIT file generation, delivery and create+rich smokes on 0.1.8-1"
+}
+
+s_backup_018() {
+  (cd "$V018" && scripts/backup.sh --dest "$B/plain-018") || fail "backup" || return 1
+  (cd "$V018" && scripts/restore.sh "$B/plain-018" --verify-only) || fail "--verify-only" || return 1
+  # A change after the backup must be gone after the restore; the marker must stay.
+  podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
+  (cd "$V018" && scripts/restore.sh "$B/plain-018" --yes) || fail "restore" || return 1
+  podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the restore" || return 1
+  [[ $(http "$BASE/api/health") == 200 ]] || fail "/api/health after the restore" || return 1
+  if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-backup file survived the restore" || return 1; fi
+  data_check "after 0.1.8-1 restore" "$V018" || return 1
+  DETAIL="backup, verify-only and full restore on 0.1.8-1; post-backup change rolled back; $DETAIL"
+}
+
+s_rollback() {
+  podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
+  (cd "$V017" && scripts/install.sh) || fail "install.sh of 0.1.7-1" || return 1
+  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.7-1)" ]] || fail "running image is not 0.1.7-1 after the rollback" || return 1
+  if (cd "$V017" && scripts/restore.sh "$B/plain-018" --verify-only) >"$OUT/logs/rollback-refusal.txt" 2>&1; then
+    fail "0.1.7-1 accepted a 0.1.8-1 backup" || return 1
+  fi
+  grep -q 'backup uses' "$OUT/logs/rollback-refusal.txt" || fail "refusal of the 0.1.8-1 backup had another reason" || return 1
+  (cd "$V017" && scripts/restore.sh "$B/age-017" --identity "$PRIV/age-identity" --yes) || fail "restore of the pre-upgrade age backup" || return 1
+  podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the rollback restore" || return 1
+  [[ $(health_version) == "$VERSION_017" ]] || fail "core after rollback is $(health_version), want $VERSION_017" || return 1
+  if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-upgrade file survived the rollback restore" || return 1; fi
+  data_check "after rollback" "$V017" || return 1
+  DETAIL="0.1.7-1 reinstalled, 0.1.8-1 backup refused, pre-upgrade age backup restored, core $VERSION_017; $DETAIL"
+}
+
+s_smoke_rollback() { smoke "$V017"; }
+
+s_uninstall() {
+  local before after
+  before=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  (cd "$V017" && scripts/uninstall.sh --purge --yes) || return 1
+  after=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  ! podman volume exists woowtechbot-data || fail "data volume still there" || return 1
+  ! podman container exists woowtechbot || fail "container still there" || return 1
+  [[ ! -e $HOME/.config/woowtechbot ]] || fail "settings directory still there" || return 1
+  ! systemctl --user cat woowtechbot.service >/dev/null 2>&1 || fail "unit still installed" || return 1
+  ((after > before)) || fail "no final backup was written" || return 1
+  DETAIL="purged: units, volume, network, secrets, settings gone; final backup kept ($after in $BACKUP_ROOT)"
+}
+
+# ---- run --------------------------------------------------------------------------------------
+write_result running
+step preflight 1 s_preflight
+step clone 1 s_clone
+step ha-load 1 s_ha_load
+step pins-0.1.8-1 1 s_pins
+step pins-unit-tests 0 s_pins_tests
+step install-0.1.7-1 1 s_install_017
+step smoke-0.1.7-1 0 s_smoke_017
+step marker 0 s_marker
+step backup-0.1.7-1 1 s_backup_017
+step upgrade-0.1.8-1 1 s_upgrade
+step smoke-0.1.8-1 0 s_smoke_018
+step checks-0.1.8-1 0 s_checks_018
+step derivative-file-smokes 0 s_derivative
+step backup-restore-0.1.8-1 0 s_backup_018
+step rollback-0.1.7-1 0 s_rollback
+step smoke-after-rollback 0 s_smoke_rollback
+step uninstall-purge 0 s_uninstall
+write_result "done"
+printf 'vm-test: done, see %s\n' "$RESULT"
