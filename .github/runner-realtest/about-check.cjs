@@ -88,9 +88,30 @@ async function openAbout(page) {
       await dialog.waitFor({ state: "visible", timeout: 10000 });
       result.title = (await page.locator("#about-dialog-title").first().innerText()).trim();
       result.text = (await dialog.innerText()).replace(/\n+/g, "\n").trim();
-      // The dialog's links as a person sees them (label and address), for the GitHub / OpenMausBot checks.
-      result.links = await dialog.locator("a[href]").evaluateAll((as) => as.map((a) => ({
-        text: (a.textContent || "").replace(/\s+/g, " ").trim(), href: a.getAttribute("href") || "" })));
+      // The dialog's links as a person sees them (label and address), for the GitHub / OpenMausBot checks. About's
+      // links are buttons that call window.open (openExternalLink in a browser): click each one with window.open
+      // recording the address instead of opening a tab. The Close button is left alone.
+      result.links = await page.evaluate(async () => {
+        const dialog = document.querySelector('[role="dialog"][aria-labelledby="about-dialog-title"]');
+        const opened = [];
+        const original = window.open;
+        window.open = (url) => { opened.push(String(url)); return null; };
+        const out = [];
+        try {
+          for (const el of [...dialog.querySelectorAll("button, a[href]")]) {
+            const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+            if (el.tagName === "A") { out.push({ text, href: el.getAttribute("href") || "" }); continue; }
+            if (!text || /^(Close|關閉)$/.test(text)) continue;
+            opened.length = 0;
+            el.click();
+            await new Promise((r) => setTimeout(r, 300));
+            out.push({ text, href: opened[0] || "" });
+          }
+        } finally {
+          window.open = original;
+        }
+        return out;
+      });
     } else {
       result.names = await visibleNames(page);
     }
