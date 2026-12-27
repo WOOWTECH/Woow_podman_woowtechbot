@@ -3,6 +3,19 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## Unreleased
+
+- Settings engine 2.0.8 (byte-identical to Woow_cockpit `app-settings/`, SHA-256 pinned by the tests): after a settings
+  change's `try-restart` reports success, the units are watched for 15 seconds; a unit that stops, fails or is
+  restarted again and again by systemd in that time (new settings that make the app exit right after it starts)
+  now counts as a failed run and is rolled back (2.0.7 could not see it). A run that restarts units therefore takes
+  about 15 seconds longer. The settings page no longer lists units this host does not have, or oneshot jobs a
+  timer runs, as "waiting for a restart". Coming from 2.0.4, this also brings 2.0.5-2.0.7: custom env names are compared in their canonical form
+  too (2.0.5), first-install fields stay protected when the install markers cannot be confirmed (2.0.6),
+  `podman secret create` leaves out `--replace` for a missing secret (podman 4.9.3 refuses it), and a failed
+  settings run puts the changed env keys back and applies them again (page: 已回退) (2.0.7). Requires a Cockpit that binds replays for engine 2.0.8
+  (`BOUND_REPLAY_ENGINES`): update Cockpit first. The image and VERSION are unchanged.
+
 ## 0.1.8-1（候選：HA 0.1.8 發布後才固定基底）
 
 應用程式核心從 0.1.207 更新到上游 OpenMausBot 0.1.219，沿用同一套 woowtechbot 補丁（品牌、關於頁、繁體中文、整合修正、檔案產生與預覽、工作區暫存、訊息下載沙盒）。基底仍是 HA 外掛同版映像，`VERSION`、`config/ha-base.json` 與各處固定值要等 HA 0.1.8 發布後，由 `scripts/prepare-ha-upgrade.py` 依發布紀錄一次產生。
