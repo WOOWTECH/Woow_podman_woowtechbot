@@ -1,0 +1,238 @@
+name: release 0.1.8-1 dry run (test branch only)
+# Test branch only, never on main, nothing is pushed or published. HA 0.1.8 is not published yet, so the
+# release recipe's "fetch the GHCR manifest and config" step is replaced by the closest thing a runner can do:
+# the unpublished HA 0.1.8 candidate (HA repo run 52127603022, built from PR #61 9d741ca as image-publish.yml
+# would label it) is pushed to a throwaway registry on localhost inside this runner, and its raw config blob and
+# Docker v2 manifest are read back from there. scripts/prepare-ha-upgrade.py --release 0.1.8 then runs on the
+# 0.1.8-1 candidate (PR #33 head) exactly as the release would, the result is compared with the dry-run release
+# commit, and the repo's tests plus the base-image job's steps (with the candidate loaded locally instead of
+# pulled from GHCR) run on that commit.
+on:
+  push:
+    branches: [test/release-0.1.8-1-dryrun-pins-20261228]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-dryrun-pins
+  cancel-in-progress: true
+
+env:
+  HA_RUN_ID: "52127603022"
+  HA_PR_HEAD: 9d741ca00e4a3ac266200a1d3b7681abb8c47d59
+  CORE_LOCK_SHA256: 3d0927bf8b73569cf5dc3a80de22ea975bb04086ea7f130eb92d3071e660f1c9
+  BASE_REF: 8aba3b27736ad30f2af013018efe3a8d66994fcc
+  # Empty: only generate. Set to the dry-run release commit to compare and test it.
+  TARGET_REF: ""
+  OUT: /home/runner/dryrun-out
+
+jobs:
+  dryrun:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Free runner disk
+        run: |
+          df -h / /mnt | sed 's/^/before: /'
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules \
+            /opt/microsoft /opt/google /opt/az /usr/share/miniconda /usr/local/julia* || true
+          sudo mkdir -p /opt/hostedtoolcache && sudo chown "$(id -u):$(id -g)" /opt/hostedtoolcache
+          docker system prune -af >/dev/null 2>&1 || true
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile /swapfile || true
+          sudo mkdir -p /mnt/w && sudo chown "$(id -u):$(id -g)" /mnt/w
+          mkdir -p "$OUT"
+          df -h / /mnt | sed 's/^/after: /'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Check out the 0.1.8-1 candidate (generation base)
+        uses: actions/checkout@v4
+        with:
+          repository: WOOWTECH/Woow_podman_woowtechbot
+          ref: ${{ env.BASE_REF }}
+          path: gen
+          persist-credentials: false
+
+      - name: Check out the dry-run release commit
+        if: env.TARGET_REF != ''
+        uses: actions/checkout@v4
+        with:
+          repository: WOOWTECH/Woow_podman_woowtechbot
+          ref: ${{ env.TARGET_REF }}
+          path: pkg
+          persist-credentials: false
+
+      - name: Download the HA 0.1.8 candidate (cross-repo artifact)
+        uses: actions/download-artifact@v4
+        with:
+          name: ha-0.1.8-candidate-amd64
+          repository: WOOWTECH/Woow_ha_woowtechbot_add_on
+          run-id: ${{ env.HA_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: /mnt/w/ha-candidate
+
+      - name: Unpack the candidate and check it against its metadata
+        run: |
+          set -euo pipefail
+          d=/mnt/w/ha-candidate
+          python3 -I - "$d" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          d = Path(sys.argv[1]); meta = json.loads((d / 'ha-candidate.json').read_text())
+          h = hashlib.sha256()
+          with open(d / 'ha-candidate-amd64.tar.zst', 'rb') as f:
+              for chunk in iter(lambda: f.read(1 << 20), b''): h.update(chunk)
+          assert h.hexdigest() == meta['archive_sha256'], 'archive sha256 mismatch'
+          print(json.dumps({k: meta.get(k) for k in ('config_id', 'ha_commit', 'run_id', 'version', 'podman_commit')}))
+          PY
+          cp "$d/ha-candidate.json" "$OUT/"
+          zstd -d -q --rm "$d/ha-candidate-amd64.tar.zst" -o /mnt/w/ha.tar
+          ls -l /mnt/w/ha.tar
+
+      - name: Throwaway localhost registry -> raw config blob and Docker v2 manifest
+        run: |
+          set -euo pipefail
+          config_id=$(python3 -c 'import json; print(json.load(open("/mnt/w/ha-candidate/ha-candidate.json"))["config_id"])')
+          docker info --format 'docker {{.ServerVersion}} driver {{.Driver}}'
+          mkdir -p /mnt/w/registry
+          docker run -d --name dryrun-registry -p 127.0.0.1:5000:5000 -v /mnt/w/registry:/var/lib/registry registry:2
+          docker load -i /mnt/w/ha.tar
+          test "$(docker image inspect --format '{{.Id}}' "$config_id")" = "$config_id"
+          ref=127.0.0.1:5000/woowtech/amd64-woowtechbot:0.1.8
+          docker tag "$config_id" "$ref"
+          docker push -q "$ref"
+          base=http://127.0.0.1:5000/v2/woowtech/amd64-woowtechbot
+          curl -fsS -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' "$base/manifests/0.1.8" -o "$OUT/amd64-manifest.json"
+          curl -fsS "$base/blobs/$config_id" -o "$OUT/amd64-config.json"
+          test "sha256:$(sha256sum < "$OUT/amd64-config.json" | cut -d' ' -f1)" = "$config_id"
+          docker rmi "$ref" "$config_id" >/dev/null || true
+          docker rm -f dryrun-registry >/dev/null
+          docker system prune -af >/dev/null 2>&1 || true
+          python3 -I - "$OUT" "$config_id" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          out, config_id = Path(sys.argv[1]), sys.argv[2]
+          raw_manifest = (out / 'amd64-manifest.json').read_bytes()
+          manifest = json.loads(raw_manifest)
+          config = json.loads((out / 'amd64-config.json').read_bytes())
+          meta = json.loads((out / 'ha-candidate.json').read_text())
+          assert manifest['mediaType'] == 'application/vnd.docker.distribution.manifest.v2+json', manifest.get('mediaType')
+          assert manifest['config']['digest'] == config_id
+          labels = config['config']['Labels']
+          receipt = {
+              'arch': 'amd64', 'release': '0.1.8', 'image': 'ghcr.io/woowtech/amd64-woowtechbot',
+              'commit': labels['org.opencontainers.image.revision'], 'run': int(meta['run_id']),
+              'manifest': 'sha256:' + hashlib.sha256(raw_manifest).hexdigest(),
+              'config': config_id, 'layers': len(config['rootfs']['diff_ids']),
+              'compressed_bytes': sum(d['size'] for d in manifest['layers']), 'public_manifest_config': True,
+          }
+          (out / 'amd64-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          keep = ('io.hass.name', 'io.hass.type', 'io.hass.arch', 'io.hass.version', 'org.opencontainers.image.version',
+                  'org.opencontainers.image.revision', 'org.opencontainers.image.source', 'io.woowtech.core.sha256',
+                  'io.woowtech.core.version', 'io.woowtech.core.revision')
+          (out / 'candidate-labels.json').write_text(json.dumps({k: labels.get(k) for k in keep}, indent=2) + '\n')
+          print(json.dumps(receipt, indent=2))
+          print(json.dumps({k: labels.get(k) for k in keep}, indent=2))
+          PY
+
+      - name: HA sources (PR #61 head for core.lock, the candidate's own commit for the smokes)
+        run: |
+          set -euo pipefail
+          commit=$(python3 -c 'import json; print(json.load(open("'"$OUT"'/amd64-receipt.json"))["commit"])')
+          for c in "$HA_PR_HEAD" "$commit"; do
+            git init -q "/mnt/w/ha-$c"
+            git -C "/mnt/w/ha-$c" fetch -q --depth=1 https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git "$c"
+            git -C "/mnt/w/ha-$c" checkout -q --detach FETCH_HEAD
+          done
+          echo "$CORE_LOCK_SHA256  /mnt/w/ha-$HA_PR_HEAD/core.lock.json" | sha256sum -c -
+          cmp "/mnt/w/ha-$HA_PR_HEAD/core.lock.json" "/mnt/w/ha-$commit/core.lock.json"
+          echo "HA_SMOKE=/mnt/w/ha-$commit" >> "$GITHUB_ENV"
+
+      - name: Release recipe on the candidate (core.lock sync, prepare-ha-upgrade.py --release 0.1.8)
+        working-directory: gen
+        run: |
+          set -euo pipefail
+          cp "/mnt/w/ha-$HA_PR_HEAD/core.lock.json" config/core.lock.json
+          config_id=$(python3 -c 'import json; print(json.load(open("'"$OUT"'/amd64-receipt.json"))["config"])')
+          python3 -B scripts/prepare-ha-upgrade.py "$OUT/amd64-config.json" --manifest "$OUT/amd64-manifest.json" \
+            --receipt "$OUT/amd64-receipt.json" --release 0.1.8 --expected-config "$config_id" > "$OUT/p.patch"
+          git apply "$OUT/p.patch"
+          cmp "$OUT/amd64-receipt.json" config/ha-base.json
+          grep -qx 0.1.8-1 VERSION
+          git status --short | tee "$OUT/generated-files.txt"
+          git diff --stat
+          git diff > "$OUT/generated.diff"
+          mkdir -p "$OUT/generated"
+          git status --porcelain | awk '{print $2}' | while read -r f; do mkdir -p "$OUT/generated/$(dirname "$f")"; cp "$f" "$OUT/generated/$f"; done
+
+      - name: Compare the generated pins with the dry-run release commit
+        if: env.TARGET_REF != ''
+        run: |
+          set -euo pipefail
+          fail=0
+          while read -r _ f; do
+            if cmp -s "gen/$f" "pkg/$f"; then echo "same: $f"; else echo "DIFFERENT: $f"; diff -u "gen/$f" "pkg/$f" | head -40 || true; fail=1; fi
+          done < "$OUT/generated-files.txt"
+          exit $fail
+
+      - name: Pick the tree under test
+        run: |
+          if [ -n "$TARGET_REF" ]; then echo "TREE=$PWD/pkg" >> "$GITHUB_ENV"; else echo "TREE=$PWD/gen" >> "$GITHUB_ENV"; fi
+
+      - name: Unit tests (python, node) on the tree under test
+        run: |
+          set -euo pipefail
+          cd "$TREE"
+          python3 -B -m unittest discover -s tests -p 'test_*.py' 2>&1 | tail -n 5
+          node --test tests/*.test.cjs 2>&1 | tail -n 12
+
+      - name: base-image job steps with the candidate loaded locally (GHCR pull replaced)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq podman >/dev/null
+          podman --version
+          podman load -q -i /mnt/w/ha.tar
+          rm -f /mnt/w/ha.tar
+          cd "$TREE"
+          REPO="$PWD"
+          source scripts/common.sh
+          python3 scripts/fetch-ha-base.py --dry-run
+          podman image exists "$WTB_BASE_IMAGE"
+          python3 -I scripts/fetch-ha-base.py --verify-local
+          context=$(mktemp -d)
+          python3 scripts/prepare-antigravity.py "$context" "$(podman info --format '{{.Store.GraphRoot}}')"
+          podman build --pull=never --network=none -f image/Containerfile \
+            --build-context "antigravity=$context" --build-arg "BASE_IMAGE=$WTB_BASE_IMAGE" \
+            --build-arg "WTB_VERSION=$WTB_VERSION" --tag "$WTB_IMAGE" image
+          podman image inspect "$WTB_IMAGE" > "$RUNNER_TEMP/inspect.json"
+          python3 - "$RUNNER_TEMP/inspect.json" "$WTB_VERSION" "$WTB_BASE_IMAGE" <<'PYTHON'
+          import json, runpy, sys
+          with open(sys.argv[1]) as source:
+              docs = json.load(source)
+          runpy.run_path('scripts/verify-adopted-image.py')['check_config'](
+              docs, image_id=docs[0]['Id'].removeprefix('sha256:'), version=sys.argv[2], base_image=sys.argv[3])
+          print('check_config ok', sys.argv[2])
+          PYTHON
+          podman image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{.Id}}' "$WTB_IMAGE" | tee "$OUT/podman-image.txt"
+          podman run --rm --network=none --read-only --user maus --tmpfs /tmp:rw,mode=1777,size=1g \
+            --entrypoint node "$WTB_IMAGE" /opt/woowtechbot-podman/antigravity-check.cjs
+          podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+            --env-file config/woowtechbot.env.example "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
+          tests/derivative-file-smokes.sh "$WTB_IMAGE" "$HA_SMOKE"
+          echo "base-image steps passed on $(git rev-parse HEAD)" | tee "$OUT/base-image-ok.txt"
+
+      - name: Upload the dry-run inputs and generated pins (7 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-0.1.8-1-dryrun
+          path: /home/runner/dryrun-out
+          retention-days: 7
+          if-no-files-found: warn
