@@ -62,7 +62,7 @@ export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTI
 
 # ---- bookkeeping ------------------------------------------------------------------------------
 CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-}
-MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_017=''
+MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_017='' ABOUT_DETAIL=''
 DETAIL='' STOPPED=''
 n=0
 
@@ -397,7 +397,7 @@ s_upgrade() {
 s_smoke_018() { smoke "$V018"; }
 
 s_checks_018() {
-  local v repo title
+  local v repo title phone
   get_health_version "$V018"
   v=$HV
   [[ $v == 0.1.219 ]] || fail "/api/health version '$v' ($HV_SRC), want 0.1.219" || return 1
@@ -408,9 +408,53 @@ s_checks_018() {
   say "zh-TW account title: $title"
   [[ -n $title ]] || fail "the zh-TW account title (settings.scope.account) is not in /app/dist" || return 1
   [[ $title != *MausBot* ]] || fail "account title still says MausBot: $title" || return 1
+  # Core rev2: the Add a device phone card names upstream's MausBot phone app (en and zh-TW), never this product.
+  phone=$(podman exec woowtechbot sh -c 'grep -rhoE "\"devicesPage\.(add\.phoneLine|addFlow\.phoneLede)\":\"[^\"]*\"" /app/dist' | sort -u)
+  say "phone card:"
+  say "$phone"
+  grep -qF 'Scan a code with the MausBot phone app' <<<"$phone" || fail "en phone card does not name the MausBot phone app" || return 1
+  grep -qF '用 MausBot 手機 App 掃描 QR 碼' <<<"$phone" || fail "zh-TW phone card does not name the MausBot 手機 App" || return 1
+  if grep -qiE 'woowtechbot|\{app\}' <<<"$phone"; then fail "phone card names this product or keeps {app}" || return 1; fi
+  about_check "$V018" || return 1
   podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
   data_check "after upgrade" "$V018" || return 1
-  DETAIL="core $v ($HV_SRC), releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
+  DETAIL="core $v ($HV_SRC), $ABOUT_DETAIL, phone card en/zh-TW name MausBot, releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
+}
+
+# about_check REPO: the About dialog's version line names core 0.1.219. With WTB_ABOUT_CHECK (about-check.cjs) and
+# playwright on NODE_PATH it opens the page in headless Chromium, pairs, and opens About from the account menu, in
+# English and zh-TW. Without them (a VM with no browser) it only looks for the version in the page bundle.
+about_check() {
+  local repo=$1 loc out want ok
+  ABOUT_DETAIL=''
+  if podman exec woowtechbot sh -c 'grep -rlF "\"0.1.219\"" /app/dist --include=*.js' | head -3 | grep -q .; then
+    say "page bundle carries \"0.1.219\""
+  else
+    say "page bundle has no \"0.1.219\" literal"
+  fi
+  if [[ -z ${WTB_ABOUT_CHECK:-} || ! -f ${WTB_ABOUT_CHECK:-} ]]; then
+    ABOUT_DETAIL='About: no browser on this host, bundle only'
+    return 0
+  fi
+  for loc in en-US zh-TW; do
+    "$repo/scripts/pair.sh" browser --json >"$PRIV/about-code.json" || fail "About ($loc): no pairing code" || return 1
+    out=$(node "$WTB_ABOUT_CHECK" "$BASE" "$PRIV/about-code.json" "$OUT/logs/about-$loc.png" "$loc")
+    rm -f "$PRIV/about-code.json"
+    say "About ($loc): $out"
+    if [[ $loc == en-US ]]; then want='Version 0.1.219'; else want='版本 0.1.219'; fi
+    ok=$(python3 -I -c 'import json,sys
+try: d = json.loads(sys.argv[1])
+except Exception: print("no result"); sys.exit()
+t = d.get("text", "")
+if not d.get("opened_by"): print("About did not open: " + str(d.get("error", "")) + " " + json.dumps(d.get("names", []), ensure_ascii=False)[:600])
+elif d.get("title") != "woowtechbot": print("About title " + repr(d.get("title")))
+elif sys.argv[2] not in t: print("About text has no " + repr(sys.argv[2]) + ": " + repr(t[:300]))
+elif "OpenMausBot" not in t: print("About text does not name OpenMausBot: " + repr(t[:300]))
+else: print("ok " + d["opened_by"])' "$out" "$want")
+    [[ $ok == ok* ]] || fail "About ($loc): $ok" || return 1
+    ABOUT_DETAIL="${ABOUT_DETAIL:+$ABOUT_DETAIL, }About $loc '$want' (${ok#ok })"
+  done
+  "$repo/scripts/pair.sh" cancel all >/dev/null 2>&1 || :
 }
 
 s_derivative() {
