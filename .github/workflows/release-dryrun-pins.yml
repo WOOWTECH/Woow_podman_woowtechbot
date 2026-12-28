@@ -1,7 +1,7 @@
 name: release 0.1.8-1 dry run (test branch only)
 # Test branch only, never on main, nothing is pushed or published. HA 0.1.8 is not published yet, so the
 # release recipe's "fetch the GHCR manifest and config" step is replaced by the closest thing a runner can do:
-# the unpublished HA 0.1.8 candidate (HA repo run 52127603022, built from PR #61 9d741ca as image-publish.yml
+# the unpublished HA 0.1.8 candidate (HA repo run 52200799423, built from PR #61 e94a8a8 as image-publish.yml
 # would label it) is pushed to a throwaway registry on localhost inside this runner, and its raw config blob and
 # Docker v2 manifest are read back from there. scripts/prepare-ha-upgrade.py --release 0.1.8 then runs on the
 # 0.1.8-1 candidate (PR #33 head) exactly as the release would, the result is compared with the dry-run release
@@ -20,12 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  HA_RUN_ID: "52127603022"
-  HA_PR_HEAD: 9d741ca00e4a3ac266200a1d3b7681abb8c47d59
+  HA_RUN_ID: "52200799423"
+  HA_PR_HEAD: e94a8a85259f678aa0cd1aaf76dd90e3ed8c1876
   CORE_LOCK_SHA256: 3d0927bf8b73569cf5dc3a80de22ea975bb04086ea7f130eb92d3071e660f1c9
   BASE_REF: 8aba3b27736ad30f2af013018efe3a8d66994fcc
   # Empty: only generate. Set to the dry-run release commit to compare and test it.
-  TARGET_REF: def4a2d7f3e7f2e0a821e5270850ebe0f4a97f0f
+  TARGET_REF: ""
   OUT: /home/runner/dryrun-out
 
 jobs:
