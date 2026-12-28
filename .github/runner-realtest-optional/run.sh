@@ -28,7 +28,8 @@ step() {
   shift
   if ((stop)); then printf 'skip %s\n' "$name" | tee -a "$OUT/result.txt"; return; fi
   start=$(date +%s)
-  "$@" >"$OUT/logs/$name.log" 2>&1
+  # a subshell per step: the steps use set -e and cd, neither may leak into this driver
+  ("$@") >"$OUT/logs/$name.log" 2>&1
   rc=$?
   if ((rc == 0)); then
     pass=$((pass + 1)); printf 'ok   %-24s %4ss %s\n' "$name" "$(($(date +%s) - start))" "$(tail -1 "$OUT/logs/$name.log")" | tee -a "$OUT/result.txt"
