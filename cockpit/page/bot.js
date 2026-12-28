@@ -72,6 +72,36 @@
 
   function forget() { for (const kind of KINDS) codes[kind] = empty(); }
 
+  // entry.cjs's feature names and reason codes (image/rootfs/opt/woowtechbot-podman/entry.cjs); never values
+  const FEATURES = {
+    public_url: "手機可連線的服務網址", published_url: "發布網站的獨立網址", first_admin_email: "首位管理員 email",
+    signin_relay: "公司登入信代寄", cloudflare_access: "Cloudflare Access 服務驗證", llm_gw: "模型輸出上限閘道",
+    llm_gw_max_tokens: "OpenAI 相容模型輸出上限", android_push: "Android 推播", apporo_odoo_mcp: "Apporo Odoo MCP",
+    woow_prod_odoo_mcp: "WOOWTECH Odoo 正式站 MCP", turns_max_running: "同時任務數", server_name: "伺服器名稱",
+    timezone: "時區", optional_settings: "選填設定"
+  };
+  const REASONS = {
+    invalid_value: "格式不對", invalid_switch: "開關只能是 true 或 false", missing_url: "缺少代寄網址",
+    invalid_url: "網址格式不對", missing_token: "缺少專用權杖", missing_client_id: "缺少 Client ID",
+    missing_client_secret: "缺少 Client Secret", missing_upstream: "缺少模型服務網址",
+    invalid_upstream: "模型服務網址格式不對", missing_relay_url: "缺少推播中繼網址",
+    invalid_relay_url: "推播中繼網址格式不對", missing_credential: "缺少推播安裝權杖", invalid_credential: "權杖格式不對",
+    needs_https_public_url: "服務網址必須是 HTTPS", secret_unreadable: "讀不到對應的 podman secret",
+    rejected: "這組設定不被接受", invalid_value_using_default: "格式不對，改用預設值"
+  };
+  const featureLine = ({ name, enabled, reason }) =>
+    `${FEATURES[name] || name}${enabled ? "使用預設值" : " 未啟用"}：${REASONS[reason] || reason}`;
+
+  function renderFeatures() {
+    const list = Array.isArray(page.data?.app?.features) ? page.data.app.features : [];
+    const lines = list.map(featureLine);
+    const box = $("features-list");
+    if ([...box.children].map(item => item.textContent).join("\n") !== lines.join("\n")) {
+      box.replaceChildren(...lines.map(line => { const item = document.createElement("li"); item.textContent = line; return item; }));
+    }
+    $("features").hidden = !lines.length;
+  }
+
   function renderStatus() {
     const { container: box, unit, app } = page.data;
     let label = "沒有在執行", tone = "bad";
@@ -103,6 +133,7 @@
     $("status-help").hidden = !help;
     $("open-services").hidden = !page.data.servicesPage;
     setLink($("open-bot"), web(app?.publicUrl || box?.local || ""));
+    renderFeatures();
   }
 
   function renderKind(kind) {
@@ -118,7 +149,7 @@
     };
     const badges = { none: other ? "等待配對" : "尚未產生", active: "等待配對", expired: "已到期", used: "已使用", cancelled: "已取消" };
     text(`${kind}-state`, item.busy ? "處理中，請稍候。" : !app ? "bot 準備好之後才能配對。"
-      : !allowed ? "手機配對需要手機連得到的網址，請先在主機設定 WTB_PUBLIC_URL。" : words[item.state]);
+      : !allowed ? "手機配對需要手機連得到的網址：到「應用程式 › woowtechbot › 設定」填「手機可連線的服務網址」（選填；沒填時瀏覽器配對照常可用）。" : words[item.state]);
     text(`${kind}-badge`, item.busy ? "處理中" : badges[item.state]);
     $(`${kind}-badge`).dataset.tone = active ? "active" : "";
     $(`${kind}-secret`).hidden = !active;

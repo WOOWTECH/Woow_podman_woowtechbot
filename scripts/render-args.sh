@@ -42,20 +42,35 @@ wtb_secret_state() {
   if [[ $placeholder == true ]]; then printf 'placeholder'; else printf 'set'; fi
 }
 
+# The installer knobs and their defaults: a knob that is missing or empty in the env file uses these,
+# so an env file with every value empty still installs (config/woowtechbot.env.example shows the same).
+declare -gA WTB_KNOB_DEFAULTS=([WOOW_WTB_BIND]=127.0.0.1 [WOOW_WTB_PORT]=18799 [WOOW_WTB_PUBLISHED_PORT]=18781
+  [WOOW_WTB_MEMORY]=4g [WOOW_WTB_CPUS]=2 [WOOW_WTB_PIDS_LIMIT]=4096)
+
+# wtb_knob <KEY>: the knob from QL_ENV, or its default when it is missing or empty.
+wtb_knob() {
+  local value
+  value=$(ql_env_get "$1" "")
+  printf '%s' "${value:-${WTB_KNOB_DEFAULTS[$1]}}"
+}
+
 render_args() {
-  local bind port pport prefix version image published secret lines='' image_id=${2:-}
-  bind=$(ql_env_get WOOW_WTB_BIND)
+  local bind port pport memory cpus pids prefix version image published secret lines='' image_id=${2:-}
+  bind=$(wtb_knob WOOW_WTB_BIND)
   ql_assert_match WOOW_WTB_BIND "$bind" 'all|[0-9]{1,3}(\.[0-9]{1,3}){3}'
-  port=$(ql_env_get WOOW_WTB_PORT)
+  port=$(wtb_knob WOOW_WTB_PORT)
   ql_assert_match WOOW_WTB_PORT "$port" '[1-9][0-9]{0,4}'
   ((port <= 65535)) || ql_die "WOOW_WTB_PORT: $port is not a TCP port"
-  pport=$(ql_env_get WOOW_WTB_PUBLISHED_PORT 18781)
+  pport=$(wtb_knob WOOW_WTB_PUBLISHED_PORT)
   ql_assert_match WOOW_WTB_PUBLISHED_PORT "$pport" '[1-9][0-9]{0,4}'
   ((pport <= 65535)) || ql_die "WOOW_WTB_PUBLISHED_PORT: $pport is not a TCP port"
   ((pport != port)) || ql_die "WOOW_WTB_PUBLISHED_PORT must differ from WOOW_WTB_PORT"
-  ql_assert_match WOOW_WTB_MEMORY "$(ql_env_get WOOW_WTB_MEMORY)" '[0-9]+[bkmgBKMG]?'
-  ql_assert_match WOOW_WTB_CPUS "$(ql_env_get WOOW_WTB_CPUS)" '[0-9]+(\.[0-9]+)?'
-  ql_assert_match WOOW_WTB_PIDS_LIMIT "$(ql_env_get WOOW_WTB_PIDS_LIMIT)" '[1-9][0-9]{2,5}'
+  memory=$(wtb_knob WOOW_WTB_MEMORY)
+  ql_assert_match WOOW_WTB_MEMORY "$memory" '[0-9]+[bkmgBKMG]?'
+  cpus=$(wtb_knob WOOW_WTB_CPUS)
+  ql_assert_match WOOW_WTB_CPUS "$cpus" '[0-9]+(\.[0-9]+)?'
+  pids=$(wtb_knob WOOW_WTB_PIDS_LIMIT)
+  ql_assert_match WOOW_WTB_PIDS_LIMIT "$pids" '[1-9][0-9]{2,5}'
   # "all" publishes on every address family (IPv4 and IPv6): omit the host IP.
   if [[ $bind == all ]]; then prefix=''; else prefix="$bind:"; fi
   version=$(<"$REPO/VERSION")
@@ -75,5 +90,5 @@ render_args() {
   done
   # shellcheck disable=SC2034 # RENDER_ARGS is read by the caller
   RENDER_ARGS=("WTB_IMAGE=$image" "WTB_PUBLISH=$prefix$port" "WTB_PUBLISH_PUBLISHED=$published"
-    "WTB_SECRET_LINES=${lines%$'\n'}")
+    "WTB_SECRET_LINES=${lines%$'\n'}" "WOOW_WTB_MEMORY=$memory" "WOOW_WTB_CPUS=$cpus" "WOOW_WTB_PIDS_LIMIT=$pids")
 }

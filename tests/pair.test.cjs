@@ -9,6 +9,7 @@ const path = require('node:path');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wtb-pair-'));
 const optionsFile = path.join(tmp, 'options.json');
+const featureFile = path.join(tmp, '.woowtechbot-feature-status.json');
 let state;
 const server = http.createServer((req, res) => {
   const chunks = [];
@@ -42,6 +43,7 @@ test.before(async () => {
   process.env.WTB_OWNER_API = `http://127.0.0.1:${server.address().port}`;
   process.env.WTB_ADDON_DIR = path.join(__dirname, 'fixtures', 'addon');
   process.env.WTB_OPTIONS_FILE = optionsFile;
+  process.env.WTB_FEATURE_STATUS_FILE = featureFile;
   pair = require('../image/rootfs/opt/woowtechbot-podman/pair.cjs');
 });
 test.after(() => { server.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
@@ -269,4 +271,24 @@ test('state is what the Cockpit page shows, and never a code', async () => {
   assert.deepEqual(view.devices.map(d => d.id), ['sess-1']);
   assert.doesNotMatch(out.text(), /SECRET-CODE|tokenHash/);
   await assert.rejects(pair.run(['state', 'extra'], { stdout: capture().stdout }), err => err.code === 2);
+  assert.deepEqual(view.features, [], 'no status file: nothing listed');
+});
+
+test('settings all empty: the first one-time code from Cockpit still signs in an administrator; off features are listed', async () => {
+  // entry.cjs with every setting empty: no public URL, no first administrator email, no mail
+  fs.writeFileSync(optionsFile, JSON.stringify({ public_url: '', ingress_origin: 'http://127.0.0.1', llm_gw_enabled: false }));
+  fs.writeFileSync(featureFile, JSON.stringify({ schema: 'woowtechbot-feature-status-v1', source: 'podman-entry',
+    features: [{ name: 'android_push', enabled: false, reason: 'missing_relay_url' }] }));
+  try {
+    const out = capture();
+    await pair.run(['state', '--by', 'alice'], { stdout: out.stdout });
+    const view = JSON.parse(out.text());
+    assert.equal(view.adminEmailConfigured, false);
+    assert.equal(view.publicUrl, '');
+    assert.deepEqual(view.features, [{ name: 'android_push', enabled: false, reason: 'missing_relay_url' }]);
+    const code = capture();
+    assert.equal(await pair.run(['browser', '--json', '--by', 'alice', '--local-origin', 'http://127.0.0.1:18799'], { stdout: code.stdout }), 0);
+    const post = state.calls.find(c => c.method === 'POST');
+    assert.deepEqual(post.body.scopes, ['admin', 'client'], 'a Cockpit code always carries the administrator scope');
+  } finally { fs.rmSync(featureFile, { force: true }); }
 });
