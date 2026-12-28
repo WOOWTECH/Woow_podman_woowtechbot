@@ -9,13 +9,18 @@
 //   1. read the WTB_* settings (the env file Quadlet passes) and the optional podman secrets
 //      mounted under /run/secrets/woowtechbot-*;
 //   2. check them the way the Supervisor checks config.yaml (types, ranges, url, email), then
-//      with the add-on's own validators, so a bad value stops here with the setting's name;
+//      with the add-on's own validators. Every setting is optional (0.1.9): a feature whose
+//      settings are missing, half filled or in the wrong format is left off, with one log line
+//      naming the feature and a reason code, and everything else starts (settle());
 //   3. write the options to a private tmpfs and link /data/options.json to it, so credentials
-//      never land in the data volume or in its backups;
+//      never land in the data volume or in its backups; write which features are off and why to
+//      /data/.woowtechbot-feature-status.json (names and reason codes only, never a value), for the
+//      Cockpit page;
 //   4. start supervisor.cjs without the WTB_* variables and pass signals and the exit code on.
 //
-//   node entry.cjs           validate, write, run the add-on (the container command)
-//   node entry.cjs --check   validate only, write nothing; exit 0, or 78 with the problems
+//   node entry.cjs           settle, write, run the add-on (the container command)
+//   node entry.cjs --check   settle only, write nothing; lists the features left off, exit 0
+//                            (78 only when even the defaults are refused: a broken image)
 //   node entry.cjs --self-test   check that this image has the add-on modules entry.cjs uses
 const fs = require('node:fs');
 const os = require('node:os');
@@ -202,12 +207,238 @@ function writeOptions(options, { runDir = RUN_DIR, dataDir = DATA_DIR, checkTmpf
 
 // The add-on and the bots it runs get the image's environment, not this edition's settings or
 // installer knobs (WTB_*, WOOW_WTB_*): they already reached the add-on through options.json.
-function addonEnvironment(env, turns, name = '') {
+function addonEnvironment(env, turns, name = '', tz = '') {
   const out = {};
   for (const [key, value] of Object.entries(env)) if (!/^(WTB_|WOOW_WTB_)/.test(key)) out[key] = value;
   if (turns !== 'auto') out.OMB_TURNS_MAX_RUNNING = turns;
   if (name) out.OMB_SERVER_NAME = name;
+  if (tz) out.TZ = tz;
   return out;
+}
+
+// ---- every setting optional (0.1.9) -------------------------------------------------------------
+// settle(env, secret, addonDir) -> { options, turns, name, tz, features }. The strict checks above stay
+// what they were (the settings page agrees with them); settle() runs the same checks one feature at a
+// time and leaves a feature off instead of refusing the start. features lists only the features that
+// are not as asked: { name, enabled, reason } with reason codes from REASONS. enabled true means the
+// value was replaced by its default. No value, secret or URL ever goes into a feature entry.
+const DEFAULT_TZ = 'Asia/Taipei';
+const DEFAULT_TURNS = '3';
+const DEFAULT_MAX_TOKENS = 32000;
+const STATUS_FILE = '.woowtechbot-feature-status.json';
+const STATUS_SCHEMA = 'woowtechbot-feature-status-v1';
+const FEATURES = Object.freeze({
+  public_url: '手機可連線的服務網址', published_url: '發布網站的獨立網址', first_admin_email: '首位管理員 email',
+  signin_relay: '公司登入信代寄', cloudflare_access: 'Cloudflare Access 服務驗證', llm_gw: '模型輸出上限閘道',
+  llm_gw_max_tokens: 'OpenAI 相容模型輸出上限', android_push: 'Android 推播', apporo_odoo_mcp: 'Apporo Odoo MCP',
+  woow_prod_odoo_mcp: 'WOOWTECH Odoo 正式站 MCP', turns_max_running: '同時任務數', server_name: '伺服器名稱',
+  timezone: '時區', optional_settings: '選填設定',
+});
+const REASONS = Object.freeze({
+  invalid_value: '格式不對', invalid_switch: '開關只能是 true 或 false', missing_url: '缺少代寄網址',
+  invalid_url: '網址格式不對', missing_token: '缺少專用權杖', missing_client_id: '缺少 Client ID',
+  missing_client_secret: '缺少 Client Secret', missing_upstream: '缺少模型服務網址',
+  invalid_upstream: '模型服務網址格式不對', missing_relay_url: '缺少推播中繼網址',
+  invalid_relay_url: '推播中繼網址格式不對', missing_credential: '缺少推播安裝權杖', invalid_credential: '權杖格式不對',
+  needs_https_public_url: '服務網址必須是 HTTPS', secret_unreadable: '讀不到對應的 podman secret',
+  rejected: '這組設定不被接受', invalid_value_using_default: '格式不對，改用預設值',
+});
+
+function parsedUrl(value) { try { return new URL(value); } catch { return null; } }
+// an http(s) URL without credentials, query or fragment (what the add-on accepts for an upstream)
+function plainHttpUrl(value) {
+  const u = parsedUrl(value);
+  return Boolean(u && ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash &&
+    !/[?#]/.test(value));
+}
+function httpOrigin(value) {
+  const u = parsedUrl(value);
+  return Boolean(plainHttpUrl(value) && u.pathname === '/');
+}
+function relayUrlOk(value, pathname) {
+  const u = parsedUrl(value);
+  return Boolean(plainHttpUrl(value) && u.protocol === 'https:' && u.pathname === pathname);
+}
+function validTimezone(value) {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; }
+}
+
+function settle(env, secret = name => readSecret(name), addonDir = ADDON) {
+  const features = [];
+  const note = (name, enabled, reason) => {
+    if (!features.some(entry => entry.name === name)) features.push({ name, enabled, reason });
+  };
+  const load = name => require(path.join(addonDir, name));
+  const passes = fn => { try { fn(); return true; } catch { return false; } };
+  // a single-line setting, trimmed; a multi-line one is the feature's format error
+  const value = (key, feature, fallback = '') => {
+    try { return text(env, key) || fallback; } catch { note(feature, false, 'invalid_value'); return fallback; }
+  };
+  const sw = (key, feature) => {
+    const raw = value(key, feature, 'false').toLowerCase();
+    if (raw === 'true' || raw === 'false') return raw === 'true';
+    note(feature, false, 'invalid_switch');
+    return false;
+  };
+  // credentials: '' when absent; problems are reported by the feature that needs the value
+  const creds = {}, credProblem = {};
+  for (const [option, name] of Object.entries(SECRET_OPTIONS)) {
+    let raw = '';
+    try { raw = secret(name); } catch { credProblem[option] = 'secret_unreadable'; }
+    if (/[\r\n\0]/.test(raw)) { credProblem[option] = 'invalid_credential'; raw = ''; }
+    creds[option] = raw.trim();
+  }
+  const options = {};
+
+  // the bot's address: without one (or with a wrong one) the bot works in a browser on this host
+  let publicUrl = value('WTB_PUBLIC_URL', 'public_url');
+  if (publicUrl && !httpOrigin(publicUrl)) { note('public_url', false, 'invalid_value'); publicUrl = ''; }
+  const setPublic = url => {
+    options.public_url = url;
+    options.ingress_origin = url ? new URL(url).origin : 'http://127.0.0.1';
+  };
+  setPublic(publicUrl);
+  if (publicUrl && !passes(() => {
+    load('ingress-path.cjs').ingressOrigin(options.ingress_origin);
+    load('hosting-settings.cjs').hostingSettings(options, () => 'x'.repeat(64));
+  })) { note('public_url', false, 'rejected'); setPublic(''); }
+
+  const published = value('WTB_PUBLISHED_URL', 'published_url');
+  if (published) {
+    if (!plainHttpUrl(published)) note('published_url', false, 'invalid_value');
+    else if (!passes(() => load('publication-settings.cjs').publicationSettings({ ...options, published_url: published }))) {
+      note('published_url', false, options.public_url.startsWith('https:') ? 'rejected' : 'needs_https_public_url');
+    } else options.published_url = published;
+  }
+
+  const email = value('WTB_FIRST_ADMIN_EMAIL', 'first_admin_email');
+  if (email) {
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) options.first_admin_email = email;
+    else note('first_admin_email', false, 'invalid_value');
+  }
+
+  // company sign-in mail: the URL and its token together, the Cloudflare Access pair on top of them
+  const relay = value('WTB_SIGNIN_RELAY_URL', 'signin_relay');
+  const token = creds.signin_relay_token;
+  if (relay || token || credProblem.signin_relay_token) {
+    let reason = '';
+    if (!relay) reason = 'missing_url';
+    else if (!relayUrlOk(relay, '/api/woowtechbot/signin-mail')) reason = 'invalid_url';
+    else if (credProblem.signin_relay_token) reason = credProblem.signin_relay_token;
+    else if (!token) reason = 'missing_token';
+    if (reason) note('signin_relay', false, reason);
+    else {
+      const mail = { signin_relay_url: relay, signin_relay_token: token };
+      const accessId = value('WTB_SIGNIN_ACCESS_CLIENT_ID', 'cloudflare_access');
+      const accessSecret = creds.signin_access_client_secret;
+      if (accessId || accessSecret || credProblem.signin_access_client_secret) {
+        if (credProblem.signin_access_client_secret) note('cloudflare_access', false, credProblem.signin_access_client_secret);
+        else if (!accessSecret) note('cloudflare_access', false, 'missing_client_secret');
+        else if (!accessId) note('cloudflare_access', false, 'missing_client_id');
+        else if (!/^[A-Za-z0-9._-]{1,256}$/.test(accessId)) note('cloudflare_access', false, 'invalid_value');
+        else Object.assign(mail, { signin_access_client_id: accessId, signin_access_client_secret: accessSecret });
+      }
+      if (passes(() => load('mail-settings.cjs').mailSettings({ ...options, ...mail }, {}))) Object.assign(options, mail);
+      else if (mail.signin_access_client_id && passes(() => load('mail-settings.cjs').mailSettings({ ...options,
+        signin_relay_url: relay, signin_relay_token: token }, {}))) {
+        note('cloudflare_access', false, 'rejected');
+        Object.assign(options, { signin_relay_url: relay, signin_relay_token: token });
+      } else note('signin_relay', false, 'rejected');
+    }
+  }
+
+  // the optional request-normalising gateway and the output ceiling every model call uses
+  let gateway = sw('WTB_LLM_GW_ENABLED', 'llm_gw');
+  let upstream = value('WTB_LLM_GW_UPSTREAM', 'llm_gw');
+  if (gateway) {
+    if (!upstream) { note('llm_gw', false, 'missing_upstream'); gateway = false; }
+    else if (!plainHttpUrl(upstream)) { note('llm_gw', false, 'invalid_upstream'); gateway = false; }
+  }
+  if (!gateway && upstream && !plainHttpUrl(upstream)) upstream = '';
+  options.llm_gw_enabled = gateway;
+  options.llm_gw_upstream = upstream;
+  let maxTokens = '';
+  try { maxTokens = text(env, 'WTB_LLM_GW_MAX_TOKENS') || String(DEFAULT_MAX_TOKENS); } catch { /* multi-line: default */ }
+  if (/^\d{1,7}$/.test(maxTokens) && Number(maxTokens) >= 1 && Number(maxTokens) <= 1000000) options.llm_gw_max_tokens = Number(maxTokens);
+  else {
+    note('llm_gw_max_tokens', true, 'invalid_value_using_default');
+    options.llm_gw_max_tokens = DEFAULT_MAX_TOKENS;
+  }
+
+  // Android push: the switch, the relay URL and this installation's credential
+  let push = sw('WTB_ANDROID_PUSH_ENABLED', 'android_push');
+  const pushUrl = value('WTB_ANDROID_PUSH_RELAY_URL', 'android_push');
+  const pushUrlOk = Boolean(pushUrl) && relayUrlOk(pushUrl, '/v1/android-push');
+  const credential = creds.android_push_credential;
+  const credentialOk = /^[A-Za-z0-9_-]{43,128}$/.test(credential);
+  if (push) {
+    let reason = '';
+    if (!pushUrl) reason = 'missing_relay_url';
+    else if (!pushUrlOk) reason = 'invalid_relay_url';
+    else if (credProblem.android_push_credential) reason = credProblem.android_push_credential;
+    else if (!credential) reason = 'missing_credential';
+    else if (!credentialOk) reason = 'invalid_credential';
+    if (reason) { note('android_push', false, reason); push = false; }
+  }
+  options.android_push_enabled = push;
+  options.android_push_relay_url = pushUrlOk ? pushUrl : '';
+  if (credential && credentialOk) options.android_push_credential = credential;
+  if (!passes(() => load('android-push-settings.cjs').androidPushSettings(options))) {
+    if (push) note('android_push', false, 'rejected');
+    options.android_push_enabled = false;
+  }
+
+  // the two read-only Odoo gateways, each on its own
+  for (const [option, feature] of [['apporo_odoo_mcp_url', 'apporo_odoo_mcp'], ['woow_prod_odoo_mcp_url', 'woow_prod_odoo_mcp']]) {
+    options[option] = '';
+    if (credProblem[option]) { note(feature, false, credProblem[option] === 'invalid_credential' ? 'invalid_value' : credProblem[option]); continue; }
+    if (!creds[option]) continue;
+    const alone = { ...options, apporo_odoo_mcp_url: '', woow_prod_odoo_mcp_url: '', [option]: creds[option] };
+    if (passes(() => load('odoo-mcp-settings.cjs').odooMcpSettings(alone))) options[option] = creds[option];
+    else note(feature, false, 'invalid_value');
+  }
+  if (!passes(() => load('odoo-mcp-settings.cjs').odooMcpSettings(options))) {
+    for (const [option, feature] of [['apporo_odoo_mcp_url', 'apporo_odoo_mcp'], ['woow_prod_odoo_mcp_url', 'woow_prod_odoo_mcp']]) {
+      if (options[option]) { note(feature, false, 'rejected'); options[option] = ''; }
+    }
+  }
+
+  let turns = DEFAULT_TURNS;
+  if ((env.WTB_TURNS_MAX_RUNNING || '').trim()) {
+    try { turns = turnsMaxRunning(env); } catch { note('turns_max_running', true, 'invalid_value_using_default'); }
+  }
+  let name = '';
+  try { name = serverName(env); } catch { note('server_name', true, 'invalid_value_using_default'); }
+  let tz = (typeof env.TZ === 'string' ? env.TZ : '').trim();
+  if (!tz) tz = DEFAULT_TZ;
+  else if (/[\r\n\0]/.test(tz) || !validTimezone(tz)) { note('timezone', true, 'invalid_value_using_default'); tz = DEFAULT_TZ; }
+
+  // A newer add-on may check something this file does not know yet: then start with no optional setting.
+  let settled = options;
+  try { validateWithAddon(settled, addonDir); } catch {
+    settled = { public_url: '', ingress_origin: 'http://127.0.0.1', llm_gw_enabled: false, llm_gw_upstream: '',
+      llm_gw_max_tokens: options.llm_gw_max_tokens, android_push_enabled: false, android_push_relay_url: '',
+      apporo_odoo_mcp_url: '', woow_prod_odoo_mcp_url: '' };
+    note('optional_settings', false, 'rejected');
+    validateWithAddon(settled, addonDir); // throws ConfigError: the image itself is broken
+  }
+  return { options: settled, turns, name, tz, features };
+}
+
+// One line per feature that is not as asked; never a value.
+function describeFeature({ name, enabled, reason }) {
+  return `${FEATURES[name] || name}${enabled ? '使用預設值' : ' 未啟用'}：${REASONS[reason] || reason}（${name}: ${reason}）`;
+}
+
+// The Cockpit page reads this through pair.cjs; written on every start so it never describes an older one.
+function writeFeatureStatus(features, dataDir = DATA_DIR) {
+  const target = path.join(dataDir, STATUS_FILE);
+  const tmp = path.join(dataDir, `.feature-status.${process.pid}.json`);
+  const body = { schema: STATUS_SCHEMA, source: 'podman-entry',
+    features: features.map(({ name, enabled, reason }) => ({ name, enabled: Boolean(enabled), reason })) };
+  fs.writeFileSync(tmp, JSON.stringify(body) + '\n', { mode: 0o644 });
+  fs.renameSync(tmp, target);
+  return target;
 }
 
 function selfTest(addonDir = ADDON) {
@@ -233,27 +464,31 @@ function selfTest(addonDir = ADDON) {
 function main(argv = process.argv.slice(2), env = process.env) {
   const mode = argv[0] || 'run';
   if (mode === '--self-test') { selfTest(); console.log('entry: self-test passed'); return; }
-  let options, turns, name;
+  if (mode !== 'run' && mode !== '--check') { console.error(`entry: unknown argument ${mode}`); process.exit(2); }
+  let settled;
   try {
-    options = buildOptions(env);
-    turns = turnsMaxRunning(env);
-    name = serverName(env);
-    validateWithAddon(options);
+    settled = settle(env);
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
-    console.error('woowtechbot: the settings are not valid; nothing was started.');
+    console.error('woowtechbot: even the default settings are refused by this image; nothing was started.');
     for (const line of error.message.split('\n')) console.error('  - ' + line);
-    console.error('Fix ~/.config/woowtechbot/woowtechbot.env or the podman secrets, then run scripts/install.sh again.');
     process.exit(EX_CONFIG);
   }
-  if (mode === '--check') { console.log('woowtechbot: settings OK'); return; }
-  if (mode !== 'run') { console.error(`entry: unknown argument ${mode}`); process.exit(2); }
-  try { writeOptions(options); } catch (error) {
+  for (const feature of settled.features) console.error(`woowtechbot: ${describeFeature(feature)}`);
+  if (mode === '--check') {
+    console.log(settled.features.length ? `woowtechbot: settings OK; ${settled.features.length} item(s) left off or at their default, see above`
+      : 'woowtechbot: settings OK');
+    return;
+  }
+  try { writeOptions(settled.options); } catch (error) {
     console.error(`woowtechbot: ${error.message}`);
     process.exit(EX_CONFIG);
   }
+  try { writeFeatureStatus(settled.features); } catch (error) {
+    console.error(`woowtechbot: could not write ${STATUS_FILE} (${error.code || 'error'}); the Cockpit page will not list what is off`);
+  }
   const child = spawn(process.execPath, [path.join(ADDON, 'supervisor.cjs')], {
-    stdio: 'inherit', env: addonEnvironment(env, turns, name),
+    stdio: 'inherit', env: addonEnvironment(env, settled.turns, settled.name, settled.tz),
   });
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     process.on(signal, () => { if (child.exitCode === null) child.kill(signal); });
@@ -265,7 +500,8 @@ function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 module.exports = {
-  EX_CONFIG, SECRET_OPTIONS, ConfigError, addonEnvironment, assertTmpfs, buildOptions, readSecret,
-  selfTest, serverName, turnsMaxRunning, validateWithAddon, writeOptions,
+  DEFAULT_TZ, EX_CONFIG, FEATURES, REASONS, SECRET_OPTIONS, STATUS_FILE, STATUS_SCHEMA, ConfigError, addonEnvironment,
+  assertTmpfs, buildOptions, describeFeature, readSecret, selfTest, serverName, settle, turnsMaxRunning, validateWithAddon,
+  writeFeatureStatus, writeOptions,
 };
 if (require.main === module) main();

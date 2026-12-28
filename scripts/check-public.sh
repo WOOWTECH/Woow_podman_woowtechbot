@@ -25,6 +25,13 @@ esac
 QL_ENV_MODE_CHECK=0 ql_env_load "$ENV_FILE"
 bot=$(ql_env_get WTB_PUBLIC_URL "")
 apps=$(ql_env_get WTB_PUBLISHED_URL "")
+if [[ -z $bot ]]; then
+  # WTB_PUBLIC_URL is optional: without it there is nothing public to check, which is not an error.
+  printf '%s\n' "WTB_PUBLIC_URL is not set in $ENV_FILE: woowtechbot is used in a browser on this host only," \
+    "signed in with a one-time code from the woowtechbot page in Cockpit (or scripts/pair.sh browser)." \
+    "Phone pairing and the public checks need an https WTB_PUBLIC_URL (optional); nothing to check."
+  exit 0
+fi
 [[ $bot == https://* ]] || ql_die "WTB_PUBLIC_URL is not an https address in $ENV_FILE"
 read -r -a extra <<<"${WTB_CHECK_CURL_ARGS:-}"
 tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/wtb-public.XXXXXX")

@@ -95,8 +95,14 @@ to_bytes() { local v=${1,,}; case $v in *g) echo $((${v%g} * 1024 ** 3)) ;; *m) 
 want_limits="$(to_bytes "$(ql_env_get WOOW_WTB_MEMORY)") $(to_bytes "$(ql_env_get WOOW_WTB_MEMORY)") $(awk -v c="$(ql_env_get WOOW_WTB_CPUS)" 'BEGIN { printf "%d", c * 1e9 }') $(ql_env_get WOOW_WTB_PIDS_LIMIT)"
 got_limits=$(podman inspect --format '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' woowtechbot)
 if [[ $got_limits == "$want_limits" ]]; then ok "memory, swap, CPU and process limits are in force"; else bad "limits are '$got_limits', want '$want_limits'"; fi
-check "a settings error stops the container with 78" bash -c \
-  "podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m -e WTB_LLM_GW_MAX_TOKENS=0 '$WTB_IMAGE' node /opt/woowtechbot-podman/entry.cjs --check; test \$? = 78"
+# 0.1.9: every setting is optional. A wrong or half-filled one leaves its feature off (named with a reason
+# code in the log); the check still passes, and an env file with every value empty passes too.
+check "a half-filled feature is left off, the settings check passes" bash -c \
+  "podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m -e WTB_LLM_GW_MAX_TOKENS=0 -e WTB_ANDROID_PUSH_ENABLED=true '$WTB_IMAGE' node /opt/woowtechbot-podman/entry.cjs --check 2>&1 | grep -q 'android_push: missing_relay_url'"
+check "an env file with every value empty passes the settings check" bash -c \
+  "sed 's/=.*/=/' '$REPO/config/woowtechbot.env.example' >'${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke-empty.env' && podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m --env-file '${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke-empty.env' '$WTB_IMAGE' node /opt/woowtechbot-podman/entry.cjs --check; rc=\$?; rm -f '${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke-empty.env'; test \$rc = 0"
+check "the feature status file has only names and reason codes" in_box node -e \
+  "const d=JSON.parse(require('fs').readFileSync('/data/.woowtechbot-feature-status.json','utf8')); if (d.schema!=='woowtechbot-feature-status-v1'||!d.features.every(f=>Object.keys(f).sort().join()==='enabled,name,reason')) process.exit(1)"
 
 if ((pairing)); then
   tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke.XXXXXX")

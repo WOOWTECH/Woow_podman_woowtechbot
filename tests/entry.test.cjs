@@ -154,16 +154,168 @@ test('credentials are written to a tmpfs only', () => {
   assert.throws(() => entry.assertTmpfs(dir, `/dev/sda1 ${real} ext4 rw 0 0\n`), ConfigError);
 });
 
-test('--check exits 78 with the setting names, before anything is written', () => {
+const ENTRY = require.resolve('../image/rootfs/opt/woowtechbot-podman/entry.cjs');
+function checkRun(extra, secretsDir) {
   const { spawnSync } = require('node:child_process');
-  const root = tmpdir('wtb-check-');
+  const root = secretsDir || tmpdir('wtb-check-');
   const env = { PATH: process.env.PATH, WTB_ADDON_DIR: ADDON, WTB_SECRETS_DIR: root, WTB_RUN_DIR: path.join(root, 'run'),
-    WTB_DATA_DIR: root, WTB_LLM_GW_MAX_TOKENS: 'many' };
-  const bad = spawnSync(process.execPath, [require.resolve('../image/rootfs/opt/woowtechbot-podman/entry.cjs'), '--check'], { env, encoding: 'utf8' });
-  assert.equal(bad.status, 78);
-  assert.match(bad.stderr, /WTB_LLM_GW_MAX_TOKENS/);
+    WTB_DATA_DIR: root, ...extra };
+  return { root, result: spawnSync(process.execPath, [ENTRY, '--check'], { env, encoding: 'utf8' }) };
+}
+
+test('--check passes with a wrong value, names the feature and reason only, and writes nothing', () => {
+  const { root, result } = checkRun({ WTB_LLM_GW_MAX_TOKENS: 'many', WTB_ANDROID_PUSH_ENABLED: 'true' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /llm_gw_max_tokens: invalid_value_using_default/);
+  assert.match(result.stderr, /Android 推播 未啟用：缺少推播中繼網址（android_push: missing_relay_url）/);
+  assert.doesNotMatch(result.stderr, /many/);
   assert.equal(fs.existsSync(path.join(root, 'run')), false);
-  const good = spawnSync(process.execPath, [require.resolve('../image/rootfs/opt/woowtechbot-podman/entry.cjs'), '--check'],
-    { env: { ...env, WTB_LLM_GW_MAX_TOKENS: '32000' }, encoding: 'utf8' });
-  assert.equal(good.status, 0, good.stderr);
+  assert.equal(fs.existsSync(path.join(root, entry.STATUS_FILE)), false);
+  const good = checkRun({ WTB_LLM_GW_MAX_TOKENS: '32000' });
+  assert.equal(good.result.status, 0, good.result.stderr);
+  assert.equal(good.result.stderr, '');
+});
+
+// ---- 0.1.9: every setting optional ----------------------------------------------------------------
+const EXAMPLE = fs.readFileSync(path.join(__dirname, '..', 'config', 'woowtechbot.env.example'), 'utf8');
+const exampleKeys = [...EXAMPLE.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m => m[1]);
+const settle = (env, secrets = {}) => entry.settle(env, name => secrets[name] || '', ADDON);
+const byName = features => Object.fromEntries(features.map(f => [f.name, f]));
+
+test('settings all empty: the add-on defaults, nothing reported, Asia/Taipei and 3 turns', () => {
+  const empty = Object.fromEntries(exampleKeys.map(key => [key, '']));
+  assert.ok(exampleKeys.includes('TZ') && exampleKeys.includes('WTB_TURNS_MAX_RUNNING'));
+  for (const env of [{}, empty]) {
+    const settled = settle(env);
+    assert.deepEqual(settled.features, []);
+    assert.deepEqual(settled.options, entry.buildOptions({}, noSecrets));
+    assert.equal(settled.turns, '3');
+    assert.equal(settled.name, '');
+    assert.equal(settled.tz, 'Asia/Taipei');
+    assert.equal(entry.addonEnvironment(env, settled.turns, settled.name, settled.tz).TZ, 'Asia/Taipei');
+  }
+  const { result } = checkRun(empty);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), 'woowtechbot: settings OK');
+});
+
+test('settled options from complete settings equal the strict ones', () => {
+  const secrets = { 'woowtechbot-signin-relay-token': TOKEN, 'woowtechbot-signin-access-client-secret': 's3cr3t',
+    'woowtechbot-apporo-odoo-mcp-url': 'https://apun-mcp-odoo.example.io/private_x/mcp',
+    'woowtechbot-android-push-credential': 'B'.repeat(43) };
+  const env = {
+    WTB_PUBLIC_URL: 'https://bot.example.com', WTB_PUBLISHED_URL: 'https://apps.example.net',
+    WTB_FIRST_ADMIN_EMAIL: 'admin@example.com', WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/api/woowtechbot/signin-mail',
+    WTB_SIGNIN_ACCESS_CLIENT_ID: 'abc.access', WTB_LLM_GW_ENABLED: 'true', WTB_LLM_GW_UPSTREAM: 'https://llm.example.com/v1',
+    WTB_LLM_GW_MAX_TOKENS: '64000', WTB_ANDROID_PUSH_ENABLED: 'true', WTB_ANDROID_PUSH_RELAY_URL: 'https://push.example.com/v1/android-push',
+    WTB_TURNS_MAX_RUNNING: 'auto', WTB_SERVER_NAME: 'lab', TZ: 'Asia/Tokyo',
+  };
+  const settled = settle(env, secrets);
+  assert.deepEqual(settled.features, []);
+  assert.deepEqual(settled.options, entry.buildOptions(env, name => secrets[name] || ''));
+  assert.deepEqual([settled.turns, settled.name, settled.tz], ['auto', 'lab', 'Asia/Tokyo']);
+});
+
+test('a switch on with its settings missing or wrong leaves only that feature off', () => {
+  const credential = 'B'.repeat(43);
+  const cases = [
+    [{ WTB_ANDROID_PUSH_ENABLED: 'true' }, {}, 'android_push', 'missing_relay_url'],
+    [{ WTB_ANDROID_PUSH_ENABLED: 'true', WTB_ANDROID_PUSH_RELAY_URL: 'https://push.example.com/v1/android-push' }, {},
+      'android_push', 'missing_credential'],
+    [{ WTB_ANDROID_PUSH_ENABLED: 'true', WTB_ANDROID_PUSH_RELAY_URL: 'http://push.example.com/v1/android-push' },
+      { 'woowtechbot-android-push-credential': credential }, 'android_push', 'invalid_relay_url'],
+    [{ WTB_ANDROID_PUSH_ENABLED: 'true', WTB_ANDROID_PUSH_RELAY_URL: 'https://push.example.com/v1/android-push' },
+      { 'woowtechbot-android-push-credential': 'short' }, 'android_push', 'invalid_credential'],
+    [{ WTB_ANDROID_PUSH_ENABLED: 'yes' }, {}, 'android_push', 'invalid_switch'],
+    [{ WTB_LLM_GW_ENABLED: 'true' }, {}, 'llm_gw', 'missing_upstream'],
+    [{ WTB_LLM_GW_ENABLED: 'true', WTB_LLM_GW_UPSTREAM: 'https://key@models.example.com/v1' }, {}, 'llm_gw', 'invalid_upstream'],
+    [{ WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/api/woowtechbot/signin-mail' }, {}, 'signin_relay', 'missing_token'],
+    [{}, { 'woowtechbot-signin-relay-token': TOKEN }, 'signin_relay', 'missing_url'],
+    [{ WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/other' }, { 'woowtechbot-signin-relay-token': TOKEN }, 'signin_relay', 'invalid_url'],
+    [{ WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/api/woowtechbot/signin-mail', WTB_SIGNIN_ACCESS_CLIENT_ID: 'id' },
+      { 'woowtechbot-signin-relay-token': TOKEN }, 'cloudflare_access', 'missing_client_secret'],
+    [{ WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/api/woowtechbot/signin-mail' },
+      { 'woowtechbot-signin-relay-token': TOKEN, 'woowtechbot-signin-access-client-secret': 's3cr3t' }, 'cloudflare_access', 'missing_client_id'],
+    [{ WTB_PUBLIC_URL: 'bot.example.com' }, {}, 'public_url', 'invalid_value'],
+    [{ WTB_PUBLIC_URL: 'https://bot.example.com/app' }, {}, 'public_url', 'invalid_value'],
+    [{ WTB_PUBLISHED_URL: 'https://apps.example.net' }, {}, 'published_url', 'needs_https_public_url'],
+    [{ WTB_PUBLIC_URL: 'https://bot.example.com', WTB_PUBLISHED_URL: 'https://x.bot.example.com' }, {}, 'published_url', 'rejected'],
+    [{ WTB_FIRST_ADMIN_EMAIL: 'nobody' }, {}, 'first_admin_email', 'invalid_value'],
+    [{}, { 'woowtechbot-apporo-odoo-mcp-url': 'https://h/x' }, 'apporo_odoo_mcp', 'invalid_value'],
+    [{ WTB_LLM_GW_MAX_TOKENS: '0' }, {}, 'llm_gw_max_tokens', 'invalid_value_using_default'],
+    [{ WTB_TURNS_MAX_RUNNING: '65' }, {}, 'turns_max_running', 'invalid_value_using_default'],
+    [{ WTB_SERVER_NAME: 'a\tb' }, {}, 'server_name', 'invalid_value_using_default'],
+    [{ TZ: 'Mars/Base' }, {}, 'timezone', 'invalid_value_using_default'],
+    [{ WTB_SIGNIN_ACCESS_CLIENT_ID: 'a\nb', WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/api/woowtechbot/signin-mail' },
+      { 'woowtechbot-signin-relay-token': TOKEN, 'woowtechbot-signin-access-client-secret': 's3cr3t' }, 'cloudflare_access', 'invalid_value'],
+  ];
+  for (const [env, secrets, name, reason] of cases) {
+    const settled = settle({ WTB_SERVER_NAME: 'ok', ...env }, secrets);
+    const label = `${JSON.stringify(env)} -> ${name}`;
+    assert.deepEqual(settled.features.map(f => [f.name, f.reason]), [[name, reason]], label);
+    assert.ok(entry.FEATURES[name] && entry.REASONS[reason], label);
+    entry.validateWithAddon(settled.options, ADDON); // what is left starts
+    if (name === 'android_push') assert.equal(settled.options.android_push_enabled, false, label);
+    if (name === 'llm_gw') assert.equal(settled.options.llm_gw_enabled, false, label);
+    if (name === 'signin_relay') assert.equal(settled.options.signin_relay_url, undefined, label);
+    if (name === 'cloudflare_access') {
+      assert.equal(settled.options.signin_relay_url, 'https://relay.example.com/api/woowtechbot/signin-mail', label);
+      assert.equal(settled.options.signin_access_client_id, undefined, label);
+      assert.equal(settled.options.signin_access_client_secret, undefined, label);
+    }
+    if (name === 'public_url') assert.deepEqual([settled.options.public_url, settled.options.ingress_origin], ['', 'http://127.0.0.1']);
+    if (name === 'published_url') assert.equal(settled.options.published_url, undefined, label);
+  }
+  // the other features stay on when one is off
+  const mixed = settle({ WTB_PUBLIC_URL: 'https://bot.example.com', WTB_ANDROID_PUSH_ENABLED: 'true',
+    WTB_LLM_GW_ENABLED: 'true', WTB_LLM_GW_UPSTREAM: 'https://llm.example.com/v1' });
+  assert.deepEqual(Object.keys(byName(mixed.features)), ['android_push']);
+  assert.equal(mixed.options.public_url, 'https://bot.example.com');
+  assert.equal(mixed.options.llm_gw_enabled, true);
+});
+
+test('an unreadable secret leaves its feature off; no value ever reaches a feature entry or log line', () => {
+  const failing = name => { if (name === 'woowtechbot-android-push-credential') throw new ConfigError('x'); return ''; };
+  const settled = entry.settle({ WTB_ANDROID_PUSH_ENABLED: 'true', WTB_ANDROID_PUSH_RELAY_URL: 'https://push.example.com/v1/android-push' },
+    failing, ADDON);
+  assert.deepEqual(settled.features, [{ name: 'android_push', enabled: false, reason: 'secret_unreadable' }]);
+  const secretValue = 'S'.repeat(50);
+  const leaky = settle({ WTB_SIGNIN_RELAY_URL: 'https://relay.example.com/x?token=' + secretValue, WTB_SIGNIN_ACCESS_CLIENT_ID: secretValue },
+    { 'woowtechbot-signin-relay-token': TOKEN, 'woowtechbot-android-push-credential': secretValue + '!' });
+  const text = JSON.stringify(leaky.features) + leaky.features.map(entry.describeFeature).join('\n');
+  for (const value of [secretValue, TOKEN, 'relay.example.com']) assert.ok(!text.includes(value), value);
+  for (const f of leaky.features) assert.deepEqual(Object.keys(f).sort(), ['enabled', 'name', 'reason']);
+});
+
+test('a newer add-on that refuses what is left: start with no optional setting, report it', () => {
+  const dir = tmpdir('wtb-addon-');
+  for (const file of fs.readdirSync(ADDON)) {
+    if (file.endsWith('.cjs')) fs.copyFileSync(path.join(ADDON, file), path.join(dir, file));
+  }
+  fs.writeFileSync(path.join(dir, 'hosting-settings.cjs'),
+    "module.exports = { hostingSettings: o => { if (o.first_admin_email) throw new Error('new rule'); return { enabled: false }; } };");
+  const settled = entry.settle({ WTB_FIRST_ADMIN_EMAIL: 'admin@example.com' }, noSecrets, dir);
+  assert.deepEqual(settled.features, [{ name: 'optional_settings', enabled: false, reason: 'rejected' }]);
+  assert.equal(settled.options.first_admin_email, undefined);
+});
+
+test('the feature status file: names, switches and reason codes, replaced at every start', () => {
+  const dir = tmpdir('wtb-status-');
+  const file = entry.writeFeatureStatus([{ name: 'android_push', enabled: false, reason: 'missing_relay_url', extra: 'x' }], dir);
+  assert.equal(path.basename(file), '.woowtechbot-feature-status.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { schema: 'woowtechbot-feature-status-v1', source: 'podman-entry',
+    features: [{ name: 'android_push', enabled: false, reason: 'missing_relay_url' }] });
+  entry.writeFeatureStatus([], dir);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).features, []);
+  assert.deepEqual(fs.readdirSync(dir), ['.woowtechbot-feature-status.json']);
+  const pair = require('../image/rootfs/opt/woowtechbot-podman/pair.cjs');
+  entry.writeFeatureStatus([{ name: 'llm_gw', enabled: false, reason: 'missing_upstream' }], dir);
+  assert.deepEqual(pair.featureStatus(file), [{ name: 'llm_gw', enabled: false, reason: 'missing_upstream' }]);
+  fs.writeFileSync(file, JSON.stringify({ schema: 'woowtechbot-feature-status-v1', features: [
+    { name: 'llm_gw', enabled: false, reason: 'https://leak.example' }, { name: 'Bad Name', enabled: false, reason: 'x' },
+    { name: 'android_push', enabled: 'no', reason: 'x' }, { name: 'timezone', enabled: true, reason: 'invalid_value_using_default' }] }));
+  assert.deepEqual(pair.featureStatus(file), [{ name: 'timezone', enabled: true, reason: 'invalid_value_using_default' }]);
+  fs.writeFileSync(file, '{"schema":"other","features":[{"name":"a","enabled":false,"reason":"b"}]}');
+  assert.deepEqual(pair.featureStatus(file), []);
+  assert.deepEqual(pair.featureStatus(path.join(dir, 'missing.json')), []);
 });
