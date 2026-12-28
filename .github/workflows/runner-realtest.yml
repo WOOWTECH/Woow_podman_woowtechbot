@@ -3,10 +3,10 @@ name: runner real-host test (test branch only)
 # 0.1.7-1 install -> synthetic data -> plain and age backups -> upgrade to 0.1.8-1 on the unpublished HA 0.1.8
 # candidate -> smoke / About (woowtechbot 0.1.8-1, core 0.1.219, GitHub link) / repository link -> derivative file smokes -> 0.1.8-1 backup and restore ->
 # 0.1.8-1 first start (HA e94a8a8: the "startup does not wait" log line, no systemd restart) -> rollback drill -> uninstall --purge. About (headless Chromium) and the phone card are checked after the upgrade. The script is .github/runner-realtest/vm-test.sh, run as the runner user
+# (rootless Podman, systemd user manager, linger). Only result.json, steps.jsonl and the step logs are uploaded.
 # 0.1.9 round (12-28): the HA image is the PR #62 head 009d2e1 trial build; four managed MCP steps (pending record in the
 # rootless /data, half-added entry finished, owner's off entry kept across a restart, clean-up without a connection)
 # use a fake Odoo endpoint on this runner, never a real service.
-# (rootless Podman, systemd user manager, linger). Only result.json, steps.jsonl and the step logs are uploaded.
 # GitHub only dispatches workflows that exist on the default branch, and this file must never be on main,
 # so a push to this one test branch (and nothing else: no main, no pull_request) also starts it.
 on:
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       ha_run_id:
-        description: HA repo run that made the ha-0.1.8-candidate-amd64 artifact (0.1.9 round: HA PR #62 009d2e1 trial build)
+        description: "HA repo run that made the ha-0.1.8-candidate-amd64 artifact (0.1.9 round, HA PR 62 head 009d2e1 trial build)"
         default: "52231504876"
         required: true
 
