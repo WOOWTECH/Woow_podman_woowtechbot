@@ -1,0 +1,67 @@
+name: runner real-host test, every setting optional (test branch only)
+# Test branch only, never on main, no pull_request. A disposable GitHub-hosted Ubuntu 24.04 runner stands in for a
+# throwaway host: the env file with every value empty -> scripts/install.sh -> healthy -> the Cockpit root helper's
+# state and a browser one-time code (an administrator session, once) -> check-public.sh without WTB_PUBLIC_URL ->
+# two switches on without their settings (installed and started anyway, both reported off) -> back to empty.
+# The script is .github/runner-realtest-optional/run.sh, run as the runner user (rootless Podman, linger). It runs on
+# the base this branch pins (HA 0.1.7, public on GHCR); the entry.cjs change under test is in the Podman layer.
+# Only result.txt and the step logs are uploaded; no code, cookie or credential is ever printed.
+on:
+  push:
+    branches: [test/runner-realtest-optional-0.1.9-20261228]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-realtest-optional-0.1.9
+  cancel-in-progress: true
+
+jobs:
+  realtest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OUT: /home/runner/optional-test-out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: repo
+
+      - name: Free runner disk (preinstalled toolchains this test does not use)
+        run: |
+          df -h / | sed 's/^/before: /'
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift \
+            /usr/local/share/powershell /usr/local/share/chromium /opt/microsoft /opt/google /opt/az \
+            /usr/share/miniconda /usr/local/julia* || true
+          docker system prune -af >/dev/null 2>&1 || true
+          df -h / | sed 's/^/after: /'
+
+      - name: run.sh (empty env -> install -> Cockpit browser code -> half-filled switches -> empty again)
+        run: |
+          set -uo pipefail
+          REPO="$GITHUB_WORKSPACE/repo" bash "$GITHUB_WORKSPACE/repo/.github/runner-realtest-optional/run.sh"
+
+      - name: Collect results (no keys, cookies or codes)
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p /home/runner/upload
+          cp -a "$OUT/result.txt" "$OUT/logs" /home/runner/upload/ 2>/dev/null || true
+          # Belt and braces: nothing that looks like a code, token or private URL goes into the artifact.
+          if grep -rIlE '(wtbha?1\.[0-9a-f]{8}-|private_[A-Za-z0-9_-]{8,}/mcp|gh[ops]_[A-Za-z0-9]{20,}|pair#code=[A-Za-z0-9-]{4,})' /home/runner/upload; then
+            echo '::error::a log looks like it holds a secret; not uploaded'
+            rm -rf /home/runner/upload
+            exit 1
+          fi
+          cat /home/runner/upload/result.txt 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runner-realtest-optional-results
+          path: /home/runner/upload
+          if-no-files-found: ignore
+          retention-days: 7
