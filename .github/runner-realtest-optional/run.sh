@@ -90,7 +90,8 @@ s_healthy_empty() {
   wait_healthy
   [[ -z $(features) ]]
   # the defaults reached the add-on: Asia/Taipei and 3 turns in supervisor.cjs's environment (only these keys are read)
-  podman exec woowtechbot sh -c 'for p in /proc/[0-9]*; do if tr "\0" " " <$p/cmdline 2>/dev/null | grep -q "supervisor.cjs"; then tr "\0" "\n" <$p/environ | grep -E "^(TZ|OMB_TURNS_MAX_RUNNING)="; break; fi; done' | sort >"$SECRET_DIR/env"
+  # the process whose first argument is the add-on's supervisor.cjs (not this shell, whose script names it too)
+  podman exec woowtechbot sh -c 'for p in /proc/[0-9]*; do [ "$(tr "\0" "\n" <$p/cmdline 2>/dev/null | sed -n 2p)" = /opt/omb-addon/supervisor.cjs ] || continue; tr "\0" "\n" <$p/environ | grep -E "^(TZ|OMB_TURNS_MAX_RUNNING)="; break; done' | sort >"$SECRET_DIR/env"
   cat "$SECRET_DIR/env"
   [[ $(tr '\n' ' ' <"$SECRET_DIR/env") == 'OMB_TURNS_MAX_RUNNING=3 TZ=Asia/Taipei ' ]]
   podman port woowtechbot | grep -q '127.0.0.1:18799'
