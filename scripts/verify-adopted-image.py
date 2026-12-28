@@ -54,9 +54,9 @@ WRAPPER_DIR = 'woowtechbot-podman'
 # The base the image must be built on: scripts/common.sh WTB_BASE_IMAGE. An image built on it holds its
 # layers first and in the same order, so the chain ID (OCI image spec) of that many leading layers is
 # one hash for all of them.
-BASE_IMAGE = 'sha256:dc02c604c3b3b54ddb7916f825e6ec9e39eb4ac38813f1ee7ea8b5a2f5b45649'
+BASE_IMAGE = 'sha256:fa456519bbd197050db923b47806f0693fe20275b9b4993794d013a96a1896e5'
 BASE_LAYER_COUNT = 41
-BASE_CHAIN_ID = 'sha256:095779af1cf2d907bdef511d43acc96c99a9af56f02812952abc249a021a8d02'
+BASE_CHAIN_ID = 'sha256:6aaf0bc2ee4ad0413e56cd4ee3a6353f248902eeffca59b408f3d22e63ac2366'
 
 ENTRYPOINT = ['/usr/bin/tini', '-s', '--']
 CMD = ['node', '/opt/woowtechbot-podman/entry.cjs']
