@@ -557,6 +557,186 @@ s_uninstall() {
   DETAIL="purged: units, volume, network, secrets, settings gone; final backup kept ($after in $BACKUP_ROOT)"
 }
 
+# ---- HA PR #62 (0.1.9 candidate): managed MCP pending record, owner decisions, clean-up without connections ----
+# A protected Odoo connection is turned on with a URL whose host the runner maps (host /etc/hosts, copied into the
+# container by Podman) to the fake endpoint .github/runner-realtest/fake-odoo.py: a self-signed TLS listener the
+# gateway can never finish a request with, so no real Odoo service is contacted. The owner API is the app's loopback
+# port 8799, reached by podman exec (the same API the add-on's sync uses).
+FAKE_HOST=woowtech-mcp-odoo.woowtech.io
+FAKE_URL=https://$FAKE_HOST/private_vmtest/mcp
+MANAGED_NAME=ha_woow_prod_odoo_ro
+MANAGED_URL=http://127.0.0.1:8094/mcp
+PENDING=/data/.woowtechbot-managed-mcp-pending.json
+RS_EPOCH='' RS_NRESTARTS='' RS_TS='' RS_CID=''
+
+resolve_in_container() {
+  podman exec woowtechbot node -e 'require("dns").lookup(process.argv[1], { family: 4 }, (e, a) => console.log(a || ""))' "$1" 2>/dev/null
+}
+# mcp_entry: the managed entry as compact JSON ({} when there is none).
+mcp_entry() {
+  podman exec woowtechbot node -e '
+fetch("http://127.0.0.1:8799/api/mcp/servers").then(r => r.json()).then(j => {
+  const s = (j.servers || []).find(x => x.name === process.argv[1]);
+  console.log(JSON.stringify(s ? { url: s.url, enabled: s.enabled } : {}));
+}).catch(e => { console.log("error " + e.message); process.exit(1); })' "$MANAGED_NAME" 2>/dev/null
+}
+# mcp_call METHOD [BODY]: METHOD on the managed entry (POST goes to the collection); prints the HTTP status.
+mcp_call() {
+  podman exec woowtechbot node -e '
+const [method, name, body] = process.argv.slice(1);
+const path = method === "POST" ? "/api/mcp/servers" : "/api/mcp/servers/" + encodeURIComponent(name);
+fetch("http://127.0.0.1:8799" + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body || undefined })
+  .then(r => console.log(r.status)).catch(e => { console.log("error " + e.message); process.exit(1); })' "$1" "$MANAGED_NAME" "${2:-}" 2>/dev/null
+}
+pending_state() { podman exec woowtechbot sh -c 'stat -c "%U %G %a" "$1" && cat "$1"' sh "$PENDING" 2>/dev/null | tr '\n' ' '; }
+fake_hits() { local c=0; [[ -f ${WTB_FAKE_ODOO_LOG:-/nonexistent} ]] && c=$(grep -vc '"event"' "$WTB_FAKE_ODOO_LOG"); echo "${c:-0}"; }
+
+# wait_healthy SECONDS: /api/health through the entrance answers 200.
+wait_healthy() {
+  local i
+  for i in $(seq 1 "$1"); do [[ $(http "$BASE/api/health") == 200 ]] && return 0; sleep 1; done
+  return 1
+}
+# restart_bot: an owner's restart of the service (Quadlet recreates the container), then the start is watched.
+restart_bot() {
+  RS_EPOCH=$(date +%s)
+  systemctl --user restart woowtechbot.service || return 1
+  wait_healthy 300 || { say "not healthy 300 s after the restart"; return 1; }
+  RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+  RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
+  RS_CID=$(podman inspect --format '{{.Id}}' woowtechbot)
+}
+# start_kept WANT_LOG: the start watched by restart_bot (or install.sh) is still the same one 75 s after the container
+# started (past the old 60 s window): no automatic restart, same main process and container, no launcher exit.
+start_kept() {
+  local started up n1 ts cid logs i
+  for i in $(seq 1 120); do
+    started=$(podman inspect --format '{{.State.StartedAt}}' woowtechbot 2>/dev/null)
+    up=$(( $(date +%s) - $(date -d "${started% *}" +%s 2>/dev/null || echo "$RS_EPOCH") ))
+    ((up >= 75)) && break
+    sleep 1
+  done
+  logs=$(podman logs woowtechbot 2>&1)
+  say "container up ${up}s; managed MCP lines:"
+  grep -F 'managed MCP' <<<"$logs" || say "(none)"
+  if [[ -n ${1:-} ]]; then grep -qF "$1" <<<"$logs" || fail "start did not log '$1'" || return 1; fi
+  if grep -qE 'managed MCP: (the server was not ready within|failed to apply)|launcher (failed|exited)' <<<"$logs"; then
+    fail "start log has a managed MCP failure or a launcher exit" || return 1
+  fi
+  n1=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+  ts=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
+  cid=$(podman inspect --format '{{.Id}}' woowtechbot 2>/dev/null)
+  say "NRestarts ${RS_NRESTARTS} -> ${n1}; main start ${RS_TS} -> ${ts}; container ${RS_CID:0:12} -> ${cid:0:12}"
+  [[ $n1 == "$RS_NRESTARTS" && $ts == "$RS_TS" && $cid == "$RS_CID" ]] || fail "the service was restarted after the start (NRestarts $RS_NRESTARTS -> $n1)" || return 1
+  if journalctl --user -u woowtechbot.service --since "@$RS_EPOCH" --no-pager 2>/dev/null | grep -F 'Scheduled restart job'; then
+    fail "automatic restart of woowtechbot.service in the user journal" || return 1
+  fi
+  systemctl --user is-active --quiet woowtechbot.service || fail "service not active" || return 1
+  START_UP=$up
+}
+# wait_log TEXT SECONDS: TEXT appears in the current container's log.
+wait_log() {
+  local i
+  for i in $(seq 1 "$2"); do podman logs woowtechbot 2>&1 | grep -qF "$1" && return 0; sleep 1; done
+  return 1
+}
+
+# Turn the woow_prod connection on (fake URL) and check the pending record the add-on writes in the rootless /data.
+s_mcp_on() {
+  local ip entry st hostpath want_uid uid
+  [[ -n ${WTB_FAKE_ODOO_IP:-} ]] || fail "no fake Odoo endpoint on this runner (WTB_FAKE_ODOO_IP)" || return 1
+  ip=$(resolve_in_container "$FAKE_HOST")
+  [[ $ip == "$WTB_FAKE_ODOO_IP" ]] || fail "$FAKE_HOST resolves to '${ip:-nothing}' in the container, not the fake endpoint; connection not turned on" || return 1
+  [[ $(mcp_entry) == '{}' ]] || fail "managed entry already there before the connection: $(mcp_entry)" || return 1
+  printf '%s' "$FAKE_URL" | (cd "$V018" && scripts/secret.sh set woow-prod-odoo-mcp-url) || fail "secret.sh set" || return 1
+  RS_EPOCH=$(date +%s)
+  (cd "$V018" && scripts/install.sh) || fail "install.sh with the connection on" || return 1
+  wait_healthy 300 || fail "not healthy after install.sh" || return 1
+  ip=$(resolve_in_container "$FAKE_HOST")
+  if [[ $ip != "$WTB_FAKE_ODOO_IP" ]]; then
+    (cd "$V018" && scripts/secret.sh clear woow-prod-odoo-mcp-url && scripts/install.sh) >/dev/null 2>&1
+    fail "after install.sh $FAKE_HOST resolves to '${ip:-nothing}'; connection turned off again" || return 1
+  fi
+  wait_log "managed MCP: added $MANAGED_NAME" 240 || fail "no 'managed MCP: added $MANAGED_NAME' line" || return 1
+  entry=$(mcp_entry)
+  say "entry: $entry"
+  [[ $entry == "{\"url\":\"$MANAGED_URL\",\"enabled\":true}" ]] || fail "entry after the add is $entry" || return 1
+  st=$(pending_state)
+  say "pending record: $st"
+  [[ $st == 'maus maus 600 {"pending":[]} ' ]] || fail "pending record is '$st', want maus maus 600 {\"pending\":[]}" || return 1
+  podman exec -u maus woowtechbot sh -c 'test -w "$1" && test -w /data && test ! -e "$1.tmp"' sh "$PENDING" || fail "maus cannot write the pending record or /data, or a .tmp is left" || return 1
+  # The same file seen from the rootless host side: owned by maus's subordinate uid, not by the runner user or root.
+  want_uid=$(podman exec woowtechbot id -u maus)
+  hostpath=$(podman volume inspect --format '{{.Mountpoint}}' woowtechbot-data)/.woowtechbot-managed-mcp-pending.json
+  uid=$(podman unshare stat -c %u "$hostpath")
+  say "host side: $(stat -c '%u:%g %a' "$hostpath" 2>&1); inside the user namespace uid $uid (maus $want_uid)"
+  [[ $uid == "$want_uid" && $(stat -c %u "$hostpath") != "$(id -u)" && $(stat -c %u "$hostpath") != 0 ]] || fail "host-side owner of the pending record is wrong" || return 1
+  DETAIL="woow_prod on (fake endpoint $ip): entry added and enabled; $PENDING maus:maus 0600 {\"pending\":[]}, maus can write it and /data, host side subordinate uid (ns uid $uid); fake endpoint saw $(fake_hits) connection(s)"
+}
+
+# A half-added entry (created, never enabled) is finished on the next start, and the add-on clears its own record.
+s_mcp_pending_finish() {
+  local code entry st
+  code=$(mcp_call PATCH '{"enabled":false}')
+  [[ $code == 200 ]] || fail "owner API PATCH enabled:false answered $code" || return 1
+  podman exec -u maus woowtechbot sh -c 'umask 077; printf "%s\n" "{\"pending\":[\"$2\"]}" > "$1"' sh "$PENDING" "$MANAGED_NAME" || fail "could not write the pending record as maus" || return 1
+  say "before restart: entry $(mcp_entry); pending $(pending_state)"
+  restart_bot || fail "restart" || return 1
+  wait_log "managed MCP: enabled $MANAGED_NAME" 240 || fail "the next start did not enable the half-added entry" || return 1
+  entry=$(mcp_entry)
+  st=$(pending_state)
+  say "after restart: entry $entry; pending $st"
+  [[ $entry == "{\"url\":\"$MANAGED_URL\",\"enabled\":true}" ]] || fail "entry after the restart is $entry" || return 1
+  [[ $st == 'maus maus 600 {"pending":[]} ' ]] || fail "pending record after the finish is '$st'" || return 1
+  start_kept || return 1
+  DETAIL="disabled entry + pending record (written as maus) -> next start logs 'enabled $MANAGED_NAME', entry on, record cleared (maus 0600 {\"pending\":[]}); start kept ${START_UP}s, no restart"
+}
+
+# An entry the owner turns off stays off across a container restart (the record is empty, so it is an owner decision).
+s_mcp_owner_off() {
+  local code entry st
+  code=$(mcp_call PATCH '{"enabled":false}')
+  [[ $code == 200 ]] || fail "owner API PATCH enabled:false answered $code" || return 1
+  [[ $(mcp_entry) == "{\"url\":\"$MANAGED_URL\",\"enabled\":false}" ]] || fail "entry not off before the restart: $(mcp_entry)" || return 1
+  restart_bot || fail "restart" || return 1
+  start_kept || return 1
+  entry=$(mcp_entry)
+  st=$(pending_state)
+  say "after restart: entry $entry; pending $st"
+  [[ $entry == "{\"url\":\"$MANAGED_URL\",\"enabled\":false}" ]] || fail "the owner's off entry is now $entry" || return 1
+  if podman logs woowtechbot 2>&1 | grep -E "managed MCP: .*(enabled|updated|added) $MANAGED_NAME"; then fail "the start changed the owner's off entry" || return 1; fi
+  [[ $st == 'maus maus 600 {"pending":[]} ' ]] || fail "pending record is '$st'" || return 1
+  DETAIL="owner turned the entry off -> restart (start kept ${START_UP}s, no restart) -> still off, no change logged, record empty"
+}
+
+# No connection turned on: the normal clean-up, then a same-name server the add-on does not manage. 0.1.8 exited 1 on
+# it (restart loop); 0.1.9 only warns, keeps it and keeps running. Ends with the connection off and no entry.
+s_mcp_cleanup_no_conn() {
+  local code entry
+  (cd "$V018" && scripts/secret.sh clear woow-prod-odoo-mcp-url) || fail "secret.sh clear" || return 1
+  RS_EPOCH=$(date +%s)
+  (cd "$V018" && scripts/install.sh) || fail "install.sh with the connection off" || return 1
+  wait_healthy 300 || fail "not healthy after install.sh" || return 1
+  RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+  RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
+  RS_CID=$(podman inspect --format '{{.Id}}' woowtechbot)
+  wait_log "managed MCP: removed $MANAGED_NAME" 240 || fail "the owner-off managed entry was not cleaned up with the connection off" || return 1
+  [[ $(mcp_entry) == '{}' ]] || fail "entry still there after the clean-up: $(mcp_entry)" || return 1
+  start_kept 'no protected Odoo connection is turned on; startup does not wait' || return 1
+  local first="clean-up 'removed $MANAGED_NAME', start kept ${START_UP}s"
+  code=$(mcp_call POST "{\"name\":\"$MANAGED_NAME\",\"type\":\"http\",\"url\":\"http://127.0.0.1:9/mcp\",\"headers\":{},\"enabled\":false,\"resultBudget\":16000,\"apps\":true}")
+  [[ $code == 201 ]] || fail "owner API POST of the foreign same-name server answered $code" || return 1
+  say "foreign entry: $(mcp_entry)"
+  restart_bot || fail "restart with the foreign entry" || return 1
+  wait_log 'could not remove a protected Odoo connection left from an earlier setting' 240 || fail "no clean-up deferred warning" || return 1
+  start_kept 'the add-on keeps running, keeps that entry' || return 1
+  entry=$(mcp_entry)
+  [[ $entry == '{"url":"http://127.0.0.1:9/mcp","enabled":false}' ]] || fail "foreign entry after the start is $entry" || return 1
+  code=$(mcp_call DELETE)
+  [[ $code == 200 && $(mcp_entry) == '{}' ]] || fail "could not remove the foreign test entry ($code)" || return 1
+  DETAIL="connection off: $first; foreign same-name server -> warning 'keeps running, keeps that entry', start kept ${START_UP}s, no restart, entry untouched (test entry removed after); fake endpoint saw $(fake_hits) connection(s) in all"
+}
+
 # ---- run --------------------------------------------------------------------------------------
 write_result running
 step preflight 1 s_preflight
@@ -574,6 +754,10 @@ step checks-0.1.8-1 0 s_checks_018
 step startup-0.1.8-1 0 s_startup_018
 step derivative-file-smokes 0 s_derivative
 step backup-restore-0.1.8-1 0 s_backup_018
+step mcp-on-pending-file 0 s_mcp_on
+step mcp-pending-finish 0 s_mcp_pending_finish
+step mcp-owner-off-kept 0 s_mcp_owner_off
+step mcp-cleanup-no-connection 0 s_mcp_cleanup_no_conn
 step rollback-0.1.7-1 0 s_rollback
 step smoke-after-rollback 0 s_smoke_rollback
 step uninstall-purge 0 s_uninstall
