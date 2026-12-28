@@ -27,6 +27,9 @@ const TTL = 10 * 60 * 1000;
 const OWNER = new URL(process.env.WTB_OWNER_API || 'http://127.0.0.1:8799');
 const ADDON = process.env.WTB_ADDON_DIR || '/opt/omb-addon';
 const OPTIONS = process.env.WTB_OPTIONS_FILE || '/data/options.json';
+// written by entry.cjs at every start (and, from HA 0.1.9 on, possibly by the add-on's launcher with the
+// same schema): which features are off and why, as names and reason codes only
+const FEATURE_STATUS = process.env.WTB_FEATURE_STATUS_FILE || '/data/.woowtechbot-feature-status.json';
 const LABELS = Object.freeze({ browser: 'Podman browser', phone: 'Podman phone' });
 const MAX_PENDING = 64;
 const ACCOUNT = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$/;
@@ -76,6 +79,22 @@ function origin(value) {
 }
 function publicUrl() { return origin(options().public_url); }
 
+// The features the page lists as off: only well-formed entries of the known schema, at most 32, codes only.
+const CODE = /^[a-z][a-z0-9_]{0,47}$/;
+function featureStatus(file = FEATURE_STATUS) {
+  let data;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return []; }
+  if (!data || data.schema !== 'woowtechbot-feature-status-v1' || !Array.isArray(data.features)) return [];
+  const out = [];
+  for (const entry of data.features) {
+    if (!entry || !CODE.test(entry.name) || !CODE.test(entry.reason) || typeof entry.enabled !== 'boolean') continue;
+    if (out.some(seen => seen.name === entry.name)) continue;
+    out.push({ name: entry.name, enabled: entry.enabled, reason: entry.reason });
+    if (out.length === 32) break;
+  }
+  return out;
+}
+
 async function pending() {
   const live = await owner('GET', '/api/auth/pairing');
   if (live.status !== 200 || !Array.isArray(live.body.pairings)) throw new PairError('暫時無法讀取配對狀態，請稍後再試。');
@@ -115,6 +134,7 @@ async function view(by) {
     publicUrl: origin(set.public_url), publishedUrl: origin(set.published_url),
     adminEmailConfigured: Boolean(set.first_admin_email),
     emailReady: Boolean(set.signin_relay_url && set.signin_relay_token),
+    features: featureStatus(),
     engines: (Array.isArray(instances.instances) ? instances.instances : [])
       .filter(engine => engine?.snapshot?.state === 'available')
       .map(engine => ({ id: String(engine.instanceId), name: String(engine.displayName || engine.instanceId),
@@ -287,7 +307,7 @@ async function run(argv, { stdout = process.stdout } = {}) {
   throw new PairError(USAGE, 2);
 }
 
-module.exports = { LABELS, PairError, TTL, labelFor, mint, parseArgs, render, run, terminalQr };
+module.exports = { LABELS, PairError, TTL, featureStatus, labelFor, mint, parseArgs, render, run, terminalQr };
 if (require.main === module) {
   run(process.argv.slice(2)).then(code => process.exit(code), error => {
     process.stderr.write((error instanceof PairError ? error.message : `配對失敗：${error.message}`) + '\n');

@@ -13,7 +13,7 @@ woowtechbot 是 WOOWTECH 的團隊 AI 助理，基於 [OpenMausBot](https://gith
 Podman 版直接執行 HA 外掛 0.1.8 的映像（以 `scripts/common.sh` 的固定 image config ID 核對），外面只加一層 Podman 啟動程式。在 HA 上，Supervisor 會把外掛設定寫成 `/data/options.json` 並先檢查一遍；Podman 沒有 Supervisor，所以這一層做同樣的事：
 
 1. 讀 `~/.config/woowtechbot/woowtechbot.env` 的 `WTB_*` 設定，以及選用的 podman secret；
-2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；有錯就停下，並指出是哪個設定（結束碼 78）；
+2. 照 HA 外掛 `config.yaml` 的規則檢查，再用外掛自己的檢查程式檢查；沒填齊或格式不對的功能不啟用（日誌寫一行功能名與原因代碼），其他照常啟動；
 3. 把設定寫到容器內的私有 tmpfs，`/data/options.json` 只是連結，所以帳密不會留在資料磁碟或它的備份裡；
 4. 執行 HA 外掛原本的程式，程式不做任何修改。建置映像時檢查網頁用的是 PaaS 相同的 woowtech bot 圖示；HA rc.22 已帶內容雜湊網址，Podman 會保留它（見「圖示」）。
 
@@ -28,30 +28,35 @@ Podman 版直接執行 HA 外掛 0.1.8 的映像（以 `scripts/common.sh` 的�
 ```bash
 git clone https://github.com/WOOWTECH/Woow_podman_woowtechbot.git
 cd Woow_podman_woowtechbot
-scripts/install.sh            # 第一次只會建立設定檔 ~/.config/woowtechbot/woowtechbot.env
-scripts/install.sh            # 核對匯入映像並看過設定後：建置、檢查設定、啟動
+scripts/install.sh            # 建立設定檔（全部用預設值）、建置、檢查設定、啟動
+scripts/pair.sh browser       # 取得瀏覽器一次性配對碼，登入後就能使用
 ```
+
+所有設定都是選填（0.1.9 起）：什麼都不填也能安裝、啟動，用瀏覽器配對登入使用。想先看過設定檔再安裝，第一次執行時加 `--review-first`（只建立設定檔就停下）。舊的 `--accept-defaults` 仍可使用，效果與預設相同。
 
 `install.sh` 可以重複執行，沒有變更就不會重啟。改了設定或密鑰後，再執行一次即可套用。
 
 ## 設定
 
-設定檔每一行都是 `KEY=VALUE`。下表的 `WTB_*` 設定和 HA 外掛的選項同名同義：
+設定檔每一行都是 `KEY=VALUE`。下表的 `WTB_*` 設定和 HA 外掛的選項同名同義，全部都是選填，留空就用預設值。
+
+開關打開但對應欄位沒填、只填一半或格式不對時（例如 Android 推播、公司登入信代寄、模型輸出上限閘道、Cloudflare Access），服務照常啟動，只有那一項不啟用：日誌寫一行「功能名＋原因代碼」，Cockpit 的 woowtechbot 頁「服務狀態」列出「XX 未啟用：缺少／格式不對 …」。日誌與頁面都不會出現設定值或密鑰。原因同時寫在資料卷的 `/data/.woowtechbot-feature-status.json`（格式 `woowtechbot-feature-status-v1`，只有功能名、`enabled` 與原因代碼）。數值類設定（同時任務數、輸出上限、時區、伺服器名稱）格式不對時改用預設值，同樣列出。
 
 | 設定 | HA 外掛選項 | 說明 |
 |---|---|---|
-| `WTB_PUBLIC_URL` | `public_url` | 手機與其他瀏覽器使用的網址，例如 `https://bot.example.com`。設為 HTTPS 才會啟用「發布網站」 |
+| `WTB_PUBLIC_URL` | `public_url` | 選填。手機與其他瀏覽器使用的網址，例如 `https://bot.example.com`。設為 HTTPS 才會啟用「發布網站」。沒填時瀏覽器照常可用（在主機上或經 Cockpit 頁配對），手機配對要等填了這個網址 |
 | `WTB_PUBLISHED_URL` | `published_url` | 選填。發布網站專用的另一個 HTTPS 網址，要用不同的網域 |
 | `WTB_SERVER_NAME` | （PaaS 的伺服器名稱） | 選填。App 裡顯示的名稱；同時用 PaaS 或 HA 版時，用它分辨是哪一台 |
-| `WTB_FIRST_ADMIN_EMAIL` | `first_admin_email` | 選填。系統還沒有管理員時，用這個信箱建立第一位管理員，只套用一次 |
+| `WTB_FIRST_ADMIN_EMAIL` | `first_admin_email` | 選填。系統還沒有管理員時，用這個信箱建立第一位管理員，只套用一次。沒填時，第一個從 Cockpit 頁（或 `scripts/pair.sh browser`）用一次性配對碼登入的人就是管理員：這些配對碼一律帶管理員權限 |
 | `WTB_SIGNIN_RELAY_URL` | `signin_relay_url` | 選填。公司代寄登入信的網址；權杖放在密鑰 `signin-relay-token` |
 | `WTB_SIGNIN_ACCESS_CLIENT_ID` | `signin_access_client_id` | 選填。代寄網址前若有 Cloudflare Access，填它的 client id；secret 放在密鑰裡 |
-| `WTB_LLM_GW_MAX_TOKENS` | `llm_gw_max_tokens` | OpenAI 相容模型的輸出上限，預設 32000 |
-| `WTB_LLM_GW_ENABLED`、`WTB_LLM_GW_UPSTREAM` | `llm_gw_enabled`、`llm_gw_upstream` | 選配的模型請求閘道（`http://127.0.0.1:8092/v1`） |
-| `WTB_ANDROID_PUSH_ENABLED`、`WTB_ANDROID_PUSH_RELAY_URL` | `android_push_enabled`、`android_push_relay_url` | 離線 Android FCM 通知；預設關閉，啟用時需本安裝專屬的 `android-push-credential` Podman secret 與 HTTPS `/v1/android-push` relay |
-| `WTB_TURNS_MAX_RUNNING` | （HA 為 auto） | 同時執行的對話數，預設 3；PaaS 是 5 |
+| `WTB_LLM_GW_MAX_TOKENS` | `llm_gw_max_tokens` | 選填。OpenAI 相容模型的輸出上限，預設 32000 |
+| `WTB_LLM_GW_ENABLED`、`WTB_LLM_GW_UPSTREAM` | `llm_gw_enabled`、`llm_gw_upstream` | 選填。模型請求閘道（`http://127.0.0.1:8092/v1`）；開啟但沒填網址時閘道不啟用 |
+| `WTB_ANDROID_PUSH_ENABLED`、`WTB_ANDROID_PUSH_RELAY_URL` | `android_push_enabled`、`android_push_relay_url` | 選填。離線 Android FCM 通知；預設關閉，要用時需本安裝專屬的 `android-push-credential` Podman secret 與 HTTPS `/v1/android-push` relay，沒填齊時推播不啟用 |
+| `WTB_TURNS_MAX_RUNNING` | （HA 為 auto） | 選填。同時執行的對話數，預設 3；PaaS 是 5 |
+| `TZ` | （HA 跟隨 HA 的時區） | 選填。時區，預設 `Asia/Taipei` |
 
-`WOOW_WTB_*` 是安裝參數：開放的位址與埠（預設 `127.0.0.1:18799`，發布網站用 `18781`），以及記憶體、CPU、程序數的上限。
+`WOOW_WTB_*` 是安裝參數：開放的位址與埠（預設 `127.0.0.1:18799`，發布網站用 `18781`），以及記憶體、CPU、程序數的上限（預設 `4g`、`2`、`4096`）。留空或拿掉該行時用預設值。
 
 ## 密鑰
 

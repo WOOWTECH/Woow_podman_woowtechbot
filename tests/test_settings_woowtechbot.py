@@ -110,6 +110,13 @@ class Manifest(unittest.TestCase):
                 # Secret= lines are rendered by install.sh, and a cleared one must be dropped again
                 self.assertEqual((field['apply'], field['clearable']), ('install', True), field['key'])
 
+    def test_every_setting_is_optional(self):
+        # 0.1.9 (owner, 12-28): no field is required; empty uses the default, a half-filled feature stays off
+        self.assertEqual([f['key'] for f in NORMALIZED.values() if f['required']], [])
+        for field in NORMALIZED.values():
+            self.assertRegex(field['description'], r'^選填', field['key'])
+            self.assertNotIn('檢查不通過時服務不會重新啟動', field['description'], field['key'])
+
     def test_installer_knobs_and_tunnel_tokens_stay_out(self):
         written = {name for f in NORMALIZED.values() for name in f['env']}
         self.assertFalse({n for n in written if n.startswith('WOOW_')}, 'ports, binds and limits are platform-owned')
@@ -161,9 +168,9 @@ class EntryAgreement(unittest.TestCase):
         long_name = '伺服器' * 21 + 'ab'  # 65 characters
         self.agree('server_name', ['WOOWTECH 辦公室', '', 'x' * 64, 'bot-1 (lab)', '伺服器' * 21 + 'a'],
                    refused=[long_name, 'bot' + chr(0x1F600), 'a\tb', 'a' + chr(0x202E)])
-        self.agree('turns_max_running', ['auto', '1', '9', '10', '59', '64', '3'],
-                   refused=['0', '65', '007', '-1', 'Auto', '', '3.5', '100'])
-        self.agree('timezone', [o['value'] for o in NORMALIZED['timezone']['options']], refused=['Mars/Base', ''])
+        self.agree('turns_max_running', ['auto', '1', '9', '10', '59', '64', '3', ''],
+                   refused=['0', '65', '007', '-1', 'Auto', '3.5', '100'])
+        self.agree('timezone', [o['value'] for o in NORMALIZED['timezone']['options']] + [''], refused=['Mars/Base'])
         self.agree('llm_gw_max_tokens', [1, 4096, 32000, 1000000], refused=[0, 1000001, 1.5, True])
 
     def test_installer_settings_in_a_consistent_context(self):
@@ -280,6 +287,28 @@ class Placeholders(unittest.TestCase):
         lines = [line for line in result.stdout.splitlines() if 'Secret=' in line]
         self.assertEqual(lines, ['WTB_SECRET_LINES=Secret=woowtechbot-signin-relay-token,type=mount,uid=0,gid=0,mode=0400'])
 
+    def test_render_args_with_every_value_empty_uses_the_defaults(self):
+        empty = self.root / 'empty.env'
+        empty.write_text(re.sub(r'(?m)^([A-Z][A-Z0-9_]*)=.*$', r'\1=',
+                                (REPO / 'config/woowtechbot.env.example').read_text(encoding='utf-8')), encoding='utf-8')
+        empty.chmod(0o600)
+        blank = self.root / 'blank.env'
+        blank.write_text('', encoding='utf-8')
+        blank.chmod(0o600)
+        for env_file in (empty, blank):
+            result = self.bash(f'QL_ENV_MODE_CHECK=0 ql_env_load "{env_file}"\n'
+                               f'RENDER_ARGS=()\nrender_args "{env_file}"\n'
+                               'printf "%s\\n" "${RENDER_ARGS[@]}"\n')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            args = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line and not line.startswith('Secret'))
+            self.assertEqual(args['WTB_PUBLISH'], '127.0.0.1:18799', env_file)
+            self.assertEqual(args['WTB_PUBLISH_PUBLISHED'], '', env_file)
+            self.assertEqual((args['WOOW_WTB_MEMORY'], args['WOOW_WTB_CPUS'], args['WOOW_WTB_PIDS_LIMIT']), ('4g', '2', '4096'))
+        example = {k: v for k, v in example_env().items() if k.startswith('WOOW_WTB_')}
+        render = (REPO / 'scripts/render-args.sh').read_text(encoding='utf-8')
+        defaults = dict(re.findall(r'\[(WOOW_WTB_[A-Z_]+)\]=(\S+?)[\s)]', render))
+        self.assertEqual(defaults, example, 'the example shows the defaults an empty knob gets')
+
     def test_the_settings_check_mounts_only_set_credentials(self):
         install = (REPO / 'scripts/install.sh').read_text(encoding='utf-8')
         start = install.index('wtb_check_settings() {')
@@ -343,7 +372,7 @@ class InstallerWiring(unittest.TestCase):
     def test_the_checkout_is_recorded_before_the_first_run_stops_for_review(self):
         recorded = self.INSTALL.index('\napp_record_package_dir\n')
         self.assertLess(self.INSTALL.index('ql_env_ensure "$ENV_EXAMPLE" "$ENV_FILE"'), recorded)
-        self.assertLess(recorded, self.INSTALL.index('if [[ $QL_ENV_CREATED == 1 && $accept == 0'))
+        self.assertLess(recorded, self.INSTALL.index('if [[ $QL_ENV_CREATED == 1 && $review == 1'))
 
 
 class PackageDir(unittest.TestCase):

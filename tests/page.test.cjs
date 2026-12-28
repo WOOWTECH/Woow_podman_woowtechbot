@@ -52,3 +52,15 @@ test('the page installs exactly its files', () => {
   const files = installer.match(/^PAGE_FILES=\(([^)]*)\)$/m)[1].split(/\s+/).sort();
   assert.deepEqual(files, fs.readdirSync(dir).sort());
 });
+
+test('the page names every feature and reason code entry.cjs can report', () => {
+  const entry = require('../image/rootfs/opt/woowtechbot-podman/entry.cjs');
+  const table = name => {
+    const body = js.match(new RegExp(`const ${name} = \\{([\\s\\S]*?)\\};`))[1];
+    return Object.fromEntries([...body.matchAll(/([a-z_]+): "([^"]+)"/g)].map(m => [m[1], m[2]]));
+  };
+  assert.deepEqual(table('FEATURES'), { ...entry.FEATURES });
+  assert.deepEqual(table('REASONS'), { ...entry.REASONS });
+  assert.match(html, /id="features" hidden/);
+  assert.match(js, /item\.textContent = line/, 'feature lines are text, never HTML');
+});

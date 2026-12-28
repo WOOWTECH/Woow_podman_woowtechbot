@@ -31,7 +31,9 @@ ql_require_rootless
 local_origin=''
 if [[ -f $ENV_FILE ]]; then
   QL_ENV_MODE_CHECK=0 ql_env_load "$ENV_FILE"
-  local_origin="http://$(app_local_host "$(ql_env_get WOOW_WTB_BIND)"):$(ql_env_get WOOW_WTB_PORT)"
+  bind=$(ql_env_get WOOW_WTB_BIND "") port=$(ql_env_get WOOW_WTB_PORT "")
+  # empty knobs use the installer's defaults (scripts/render-args.sh)
+  local_origin="http://$(app_local_host "${bind:-127.0.0.1}"):${port:-18799}"
 fi
 tty=()
 [[ -t 1 ]] && tty=(-t)
