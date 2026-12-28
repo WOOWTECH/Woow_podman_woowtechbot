@@ -39,10 +39,12 @@ RUNTIME_FILES = {
     'agy_acp_server.par': (927707135, '7e06ec4aab6dcff53911a16c124692bc95c8848b2a1fd3220be6f67dbe7efafb'),
     'localharness_external': (133926136, '55b2d1d8206d3f38353cdba3c5c5d087cd718241b90500bce4f8009f64495285'),
 }
-CORE_SHA256 = 'f216066d6f84670a988a3e0d84c4767e5e11a9b3bbd0180b8f06fe697103848c'
+CORE_SHA256 = '3d0927bf8b73569cf5dc3a80de22ea975bb04086ea7f130eb92d3071e660f1c9'
 if CORE_SHA256:
     raw = (Path(__file__).resolve().parents[1] / 'config/core.lock.json').read_bytes()
-    if hashlib.sha256(raw).hexdigest() != CORE_SHA256:
+    # Only scripts/prepare-ha-upgrade.py and scripts/test-local-core.py set WTB_PIN_UPDATE: they read these
+    # pins after config/core.lock.json already names the next HA release's core, then replace CORE_SHA256.
+    if hashlib.sha256(raw).hexdigest() != CORE_SHA256 and not globals().get('WTB_PIN_UPDATE'):
         raise ValueError('unexpected core lock')
     core = json.loads(raw)
     RUNTIME_FILES = {n: (row['bytes'], row['sha256']) for n, row in core['native_amd64'].items()}
@@ -52,9 +54,9 @@ WRAPPER_DIR = 'woowtechbot-podman'
 # The base the image must be built on: scripts/common.sh WTB_BASE_IMAGE. An image built on it holds its
 # layers first and in the same order, so the chain ID (OCI image spec) of that many leading layers is
 # one hash for all of them.
-BASE_IMAGE = 'sha256:d97cb3978c33c29ae2c45036c7c96af9e1bc39900952491611cd5ccbf9107386'
+BASE_IMAGE = 'sha256:57d1423c63835cde41dab57e879cd6bd62f9463c522154b2ab5a04e5e30b69ae'
 BASE_LAYER_COUNT = 41
-BASE_CHAIN_ID = 'sha256:74a2b231f7bf31f31002eb0274ef8c2a7d3233ac43dcbefed0ef3c6f80cb76a6'
+BASE_CHAIN_ID = 'sha256:131877b807a4943449e77654e7d3387d58f3666ec16f2b5f34fcb820b6c9e922'
 
 ENTRYPOINT = ['/usr/bin/tini', '-s', '--']
 CMD = ['node', '/opt/woowtechbot-podman/entry.cjs']
@@ -114,6 +116,11 @@ def check_config(documents, *, image_id, version, base_image):
     paths = [entry[5:] for entry in env if isinstance(entry, str) and entry.startswith('PATH=')] if isinstance(env, list) else []
     if not paths or paths[-1].split(':')[0] != RUNTIME_PATH:
         raise VerifyError(f'PATH must start with {RUNTIME_PATH}, it is {_safe(paths[-1]) if paths else "not set"}')
+    # About shows this package's version (image/Containerfile sets OMB_EDITION_VERSION from WTB_VERSION).
+    editions = [entry[20:] for entry in env if isinstance(entry, str) and entry.startswith('OMB_EDITION_VERSION=')] \
+        if isinstance(env, list) else []
+    if not editions or editions[-1] != version:
+        raise VerifyError(f'OMB_EDITION_VERSION is {_safe(editions[-1]) if editions else "not set"}, expected {_safe(version)}')
     rootfs = doc.get('RootFS')
     layers = rootfs.get('Layers') if isinstance(rootfs, dict) and rootfs.get('Type') == 'layers' else None
     if not isinstance(layers, list) or not all(isinstance(layer, str) and DIFF_ID.fullmatch(layer) for layer in layers):

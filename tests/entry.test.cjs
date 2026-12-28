@@ -111,8 +111,25 @@ test('the server name: empty keeps the app default, a name is passed on, bad one
 
 test('the add-on gets no WTB_ or WOOW_WTB_ variables, and the turn limit', () => {
   const env = entry.addonEnvironment({ WTB_PUBLIC_URL: 'x', WOOW_WTB_PORT: '1', TZ: 'Asia/Taipei', OMB_X: '1' }, '3');
-  assert.deepEqual(env, { TZ: 'Asia/Taipei', OMB_X: '1', OMB_TURNS_MAX_RUNNING: '3' });
+  assert.deepEqual(env, { TZ: 'Asia/Taipei', OMB_X: '1', OMB_TURNS_MAX_RUNNING: '3',
+    OMB_PRODUCT_REPOSITORY: 'https://github.com/WOOWTECH/Woow_podman_woowtechbot' });
   assert.equal(entry.addonEnvironment({}, 'auto').OMB_TURNS_MAX_RUNNING, undefined);
+});
+
+test("What's new and Send feedback open this edition's repository, not the HA add-on's", () => {
+  assert.equal(entry.PRODUCT_REPOSITORY, 'https://github.com/WOOWTECH/Woow_podman_woowtechbot');
+  for (const env of [{}, { OMB_PRODUCT_REPOSITORY: 'https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on' },
+    { OMB_PRODUCT_REPOSITORY: '' }, { WTB_PRODUCT_REPOSITORY: 'https://github.com/someone/else' }]) {
+    const out = entry.addonEnvironment(env, 'auto');
+    assert.equal(out.OMB_PRODUCT_REPOSITORY, entry.PRODUCT_REPOSITORY);
+    assert.equal(Object.hasOwn(out, 'WTB_PRODUCT_REPOSITORY'), false);
+  }
+});
+
+test("About's version line: the image's OMB_EDITION_VERSION reaches the add-on unchanged", () => {
+  // image/Containerfile sets it from VERSION over the HA image's value; entry.cjs passes it on as is.
+  assert.equal(entry.addonEnvironment({ OMB_EDITION_VERSION: '0.1.8-1' }, 'auto').OMB_EDITION_VERSION, '0.1.8-1');
+  assert.equal(Object.hasOwn(entry.addonEnvironment({}, 'auto'), 'OMB_EDITION_VERSION'), false);
 });
 
 test('the add-on validators run and name the setting', () => {

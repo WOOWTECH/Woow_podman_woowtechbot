@@ -77,7 +77,7 @@ def propose(raw, expected, release, manifest_raw, receipt, root=ROOT):
     old = version.rsplit('-', 1)[0]
     if release_order(release) <= release_order(old):
         raise ValueError('not an upgrade')
-    verify = runpy.run_path(str(root / 'scripts/verify-adopted-image.py'))
+    verify = runpy.run_path(str(root / 'scripts/verify-adopted-image.py'), init_globals={'WTB_PIN_UPDATE': True})
     before = verify['BASE_IMAGE']
     chain = verify['chain_id'](layers)
     if image == before or chain == verify['BASE_CHAIN_ID']:

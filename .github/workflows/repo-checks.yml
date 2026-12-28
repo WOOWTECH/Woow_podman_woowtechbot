@@ -1,6 +1,7 @@
 # .github/workflows/repo-checks.yml: repo-specific checks. quadlet-ci.yml is vendored from
 # Woow_quadlet_migration_plan/lib and must not be edited; checks that belong to this repo live here.
-# The base-image job also exercises the real public HA base on a clean Podman host.
+# The base-image job also exercises the real public HA base on a clean Podman host, then runs the HA release's
+# own file generation and delivery smokes against the Podman image built on it. Nothing is pushed or published.
 name: repo-checks
 
 on:
@@ -66,7 +67,7 @@ jobs:
   base-image:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,3 +103,15 @@ jobs:
             --entrypoint node "$WTB_IMAGE" /opt/woowtechbot-podman/antigravity-check.cjs
           podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
             --env-file config/woowtechbot.env.example "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
+      - name: File generation and delivery smokes of the adopted HA release on the Podman image
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO="$PWD"
+          source scripts/common.sh
+          commit=$(python3 -c 'import json; print(json.load(open("config/ha-base.json"))["commit"])')
+          ha="$RUNNER_TEMP/ha-release"
+          git init -q "$ha"
+          git -C "$ha" fetch -q --depth=1 https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git "$commit"
+          git -C "$ha" checkout -q --detach FETCH_HEAD
+          tests/derivative-file-smokes.sh "$WTB_IMAGE" "$ha"

@@ -55,7 +55,7 @@ def trial(config_id, work, expected):
         shutil.copytree(ROOT / sub, work / sub)
     script = 'scripts/verify-adopted-image.py'
     recipe = 'image/Containerfile'
-    verifier = runpy.run_path(str(work / script))
+    verifier = runpy.run_path(str(work / script), init_globals={'WTB_PIN_UPDATE': True})
     docs = {path: (work / path).read_text().replace(verifier['BASE_IMAGE'], config_id)
             for path in (script, recipe)}
     docs[script] = docs[script].replace(verifier['BASE_CHAIN_ID'], verifier['chain_id'](layers)).replace(

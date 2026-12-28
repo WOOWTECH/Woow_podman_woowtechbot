@@ -44,7 +44,8 @@ def inspect_documents(base_image, version=VERSION, image_id=IMAGE_ID):
                         'Cmd': ['node', '/opt/woowtechbot-podman/entry.cjs'],
                         'User': 'root',
                         'Env': ['NODE_ENV=production',
-                                'PATH=/opt/woowtechbot-antigravity:/opt/omb-bin:/usr/bin']},
+                                'PATH=/opt/woowtechbot-antigravity:/opt/omb-bin:/usr/bin',
+                                'OMB_EDITION_VERSION=' + version]},
              'RootFS': {'Type': 'layers', 'Layers': layers}}]
 
 

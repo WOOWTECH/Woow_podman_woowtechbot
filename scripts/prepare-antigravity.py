@@ -16,11 +16,13 @@ URL = 'https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.4.3-
 SHA256 = '0634ce5306ba92c932945455e7a83fda78e2d99c33fa8aa6ee0566206a382714'
 ARCHIVE_BYTES = 336846435
 MEMBERS = {'agy_acp_server.par': 927707135, 'localharness_external': 133926136}
-CORE_SHA256 = 'f216066d6f84670a988a3e0d84c4767e5e11a9b3bbd0180b8f06fe697103848c'
+CORE_SHA256 = '3d0927bf8b73569cf5dc3a80de22ea975bb04086ea7f130eb92d3071e660f1c9'
 if CORE_SHA256:
     root = Path(__file__).resolve().parents[1]
     raw = (root / 'config/core.lock.json').read_bytes()
-    if hashlib.sha256(raw).hexdigest() != CORE_SHA256:
+    # Only scripts/prepare-ha-upgrade.py and scripts/test-local-core.py set WTB_PIN_UPDATE: they read these
+    # pins after config/core.lock.json already names the next HA release's core, then replace CORE_SHA256.
+    if hashlib.sha256(raw).hexdigest() != CORE_SHA256 and not globals().get('WTB_PIN_UPDATE'):
         raise ValueError('unexpected core lock')
     core = json.loads(raw)
     metadata = (root / 'scripts/native/release.json').read_bytes()

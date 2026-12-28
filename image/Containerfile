@@ -14,7 +14,7 @@ COPY rootfs/opt/woowtechbot-podman/ /opt/woowtechbot-podman/
 # rely on. brand.cjs checks that the base ships the transparent bubble helmet icons of
 # /opt/woowtechbot-podman/brand (HA has since 0.1.7-rc.27) with ?v=<hash of the file> on every icon address; on
 # an older base (rc.26: white tile; rc.25 and older: PaaS woowtech bot) it puts them in place first.
-RUN test "$BASE_IMAGE" = 'sha256:d97cb3978c33c29ae2c45036c7c96af9e1bc39900952491611cd5ccbf9107386' && \
+RUN test "$BASE_IMAGE" = 'sha256:57d1423c63835cde41dab57e879cd6bd62f9463c522154b2ab5a04e5e30b69ae' && \
     test -n "$WTB_VERSION" && chmod 0755 /opt/woowtechbot-podman /opt/woowtechbot-podman/brand && \
     chmod 0755 /opt/woowtechbot-antigravity && \
     test "$(find /opt/woowtechbot-antigravity -mindepth 1 -maxdepth 1 | wc -l)" -eq 2 && \
@@ -31,6 +31,9 @@ RUN test "$BASE_IMAGE" = 'sha256:d97cb3978c33c29ae2c45036c7c96af9e1bc39900952491
     command -v ffmpeg && command -v ffprobe && command -v libreoffice && \
     command -v espeak-ng && espeak-ng --version
 ENV PATH="/opt/woowtechbot-antigravity:${PATH}"
+# About (core 0.1.219 and later) reads "woowtechbot <version> (core OpenMausBot <core version>)" from
+# OMB_EDITION_VERSION: this package's version (VERSION, e.g. 0.1.8-1), not the HA add-on's that the base sets.
+ENV OMB_EDITION_VERSION="${WTB_VERSION}"
 LABEL io.woowtech.app="woowtechbot" org.opencontainers.image.version="${WTB_VERSION}" \
       io.woowtech.base-image="${BASE_IMAGE}" \
       org.opencontainers.image.source="https://github.com/WOOWTECH/Woow_podman_woowtechbot"
