@@ -25,7 +25,7 @@ env:
   CORE_LOCK_SHA256: 3d0927bf8b73569cf5dc3a80de22ea975bb04086ea7f130eb92d3071e660f1c9
   BASE_REF: 8aba3b27736ad30f2af013018efe3a8d66994fcc
   # Empty: only generate. Set to the dry-run release commit to compare and test it.
-  TARGET_REF: ""
+  TARGET_REF: 3a761b3a5a9dc251a95dc169231ce615c853bd0b
   OUT: /home/runner/dryrun-out
 
 jobs:
