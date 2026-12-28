@@ -61,6 +61,7 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
 
 # ---- bookkeeping ------------------------------------------------------------------------------
+UPG_EPOCH='' UPG_NRESTARTS='' UPG_MAINPID_TS='' UPG_CID=''
 CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-}
 MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_017='' ABOUT_DETAIL=''
 DETAIL='' STOPPED=''
@@ -385,7 +386,11 @@ s_backup_017() {
 s_upgrade() {
   local old
   old=$(image_id localhost/woowtechbot-podman:0.1.7-1)
+  UPG_EPOCH=$(date +%s)
+  UPG_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service 2>/dev/null)
   (cd "$V018" && scripts/install.sh) || return 1
+  UPG_MAINPID_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service 2>/dev/null)
+  UPG_CID=$(podman inspect --format '{{.Id}}' woowtechbot 2>/dev/null)
   [[ -n $(image_id localhost/woowtechbot-podman:0.1.8-1) ]] || fail "no 0.1.8-1 image" || return 1
   [[ $(image_id localhost/woowtechbot-podman:0.1.7-1) == "$old" ]] || fail "0.1.7-1 image was not kept" || return 1
   [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1" || return 1
@@ -421,6 +426,42 @@ s_checks_018() {
   podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
   data_check "after upgrade" "$V018" || return 1
   DETAIL="core $v ($HV_SRC), $ABOUT_DETAIL, phone card en/zh-TW name MausBot, editionVersion $edition, releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
+}
+
+# HA e94a8a8 (managed MCP startup): with no protected Odoo connection turned on (install defaults leave both Odoo
+# URLs empty), the 0.1.8-1 start logs that startup does not wait for the managed MCP sync, and the first start after
+# the upgrade is the one still running well past the old 60 s window: no automatic systemd restart, same container,
+# same main process start time, and no launcher exit in the log.
+s_startup_018() {
+  local want='no protected Odoo connection is turned on; startup does not wait' logs up n1 ts cid started i
+  for i in $(seq 1 90); do
+    started=$(podman inspect --format '{{.State.StartedAt}}' woowtechbot 2>/dev/null)
+    up=$(( $(date +%s) - $(date -d "${started% *}" +%s 2>/dev/null || echo "$UPG_EPOCH") ))
+    ((up >= 75)) && break
+    sleep 1
+  done
+  say "container up ${up}s (started $started)"
+  logs=$(podman logs woowtechbot 2>&1)
+  grep -qF "$want" <<<"$logs" || logs="$logs"$'\n'"$(journalctl --user -u woowtechbot.service --since "@$UPG_EPOCH" --no-pager 2>&1)"
+  say "managed MCP lines:"
+  grep -F 'managed MCP' <<<"$logs" || say "(none)"
+  grep -qF "$want" <<<"$logs" || fail "0.1.8-1 start did not log '$want'" || return 1
+  if grep -qE 'managed MCP: (the server was not ready within|gave up|failed to apply)' <<<"$logs"; then
+    fail "start log has a managed MCP timeout or failure" || return 1
+  fi
+  n1=$(systemctl --user show -p NRestarts --value woowtechbot.service 2>/dev/null)
+  ts=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service 2>/dev/null)
+  cid=$(podman inspect --format '{{.Id}}' woowtechbot 2>/dev/null)
+  say "NRestarts before upgrade ${UPG_NRESTARTS:-?}, now ${n1:-?}; main start ${UPG_MAINPID_TS:-?} -> ${ts:-?}; container ${UPG_CID:0:12} -> ${cid:0:12}"
+  [[ -n $n1 && ( $n1 == 0 || $n1 == "${UPG_NRESTARTS:-x}" ) ]] || fail "systemd restarted woowtechbot.service after the upgrade (NRestarts ${UPG_NRESTARTS:-?} -> $n1)" || return 1
+  [[ -n $ts && $ts == "$UPG_MAINPID_TS" ]] || fail "the service main process was started again after the upgrade" || return 1
+  [[ -n $cid && $cid == "$UPG_CID" ]] || fail "the container was replaced after the upgrade" || return 1
+  if journalctl --user -u woowtechbot.service --since "@$UPG_EPOCH" --no-pager 2>/dev/null | grep -F 'Scheduled restart job'; then
+    fail "the user journal shows an automatic restart of woowtechbot.service after the upgrade" || return 1
+  fi
+  systemctl --user is-active --quiet woowtechbot.service || fail "service not active" || return 1
+  [[ $(http "$BASE/api/health") == 200 ]] || fail "/api/health after ${up}s" || return 1
+  DETAIL="log '$want'; first start up ${up}s, NRestarts ${n1}, same container and main process since the upgrade"
 }
 
 # about_check REPO: the About dialog's version line names core 0.1.219. With WTB_ABOUT_CHECK (about-check.cjs) and
@@ -530,6 +571,7 @@ step backup-0.1.7-1 1 s_backup_017
 step upgrade-0.1.8-1 1 s_upgrade
 step smoke-0.1.8-1 0 s_smoke_018
 step checks-0.1.8-1 0 s_checks_018
+step startup-0.1.8-1 0 s_startup_018
 step derivative-file-smokes 0 s_derivative
 step backup-restore-0.1.8-1 0 s_backup_018
 step rollback-0.1.7-1 0 s_rollback
