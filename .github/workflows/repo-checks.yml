@@ -103,6 +103,43 @@ jobs:
             --entrypoint node "$WTB_IMAGE" /opt/woowtechbot-podman/antigravity-check.cjs
           podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
             --env-file config/woowtechbot.env.example "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
+          # 0.1.9: every setting optional, against the HA image's own validators. Every value empty passes;
+          # half-filled features pass with one line each that names the feature and a reason code only.
+          sed 's/=.*/=/' config/woowtechbot.env.example > "$RUNNER_TEMP/empty.env"
+          podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+            --env-file "$RUNNER_TEMP/empty.env" "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
+          half=$(podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
+            -e WTB_ANDROID_PUSH_ENABLED=true -e WTB_LLM_GW_ENABLED=true -e WTB_SIGNIN_RELAY_URL=https://relay.example.com/api/woowtechbot/signin-mail \
+            -e WTB_SIGNIN_ACCESS_CLIENT_ID=only-the-id -e WTB_PUBLIC_URL=not-a-url -e WTB_LLM_GW_MAX_TOKENS=0 -e TZ=Mars/Base \
+            "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check 2>&1)
+          printf '%s\n' "$half"
+          for want in 'android_push: missing_relay_url' 'llm_gw: missing_upstream' 'signin_relay: missing_token' \
+            'public_url: invalid_value' 'llm_gw_max_tokens: invalid_value_using_default' 'timezone: invalid_value_using_default'; do
+            grep -qF "$want" <<<"$half" || { echo "::error::the half-filled check did not report $want"; exit 1; }
+          done
+          if grep -qF 'only-the-id' <<<"$half"; then echo '::error::a setting value reached the log'; exit 1; fi
+          # 0.1.10 (HA 0.1.10, shared patch 0039): the server carries the LINE webhook door, the web app the LINE
+          # card and its zh-TW "no public https" line. Offline, no LINE account; tests/smoke.sh calls the door live.
+          podman run --rm --network=none --read-only --user maus --tmpfs /tmp:rw,mode=1777,size=64m \
+            --entrypoint node "$WTB_IMAGE" -e '
+            const fs = require("fs"), path = require("path");
+            const zh = "這台伺服器沒有公開的 https 網址";
+            const zhEsc = JSON.stringify(zh).slice(1, -1).replace(/[^\x00-\x7f]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+            const want = { "/app/dist-server": [["Unknown LINE channel"], ["LINE deliveries are POST requests"], ["x-line-signature"]],
+                           "/app/dist": [["botLine.title"], ["botLine.issue.address"], [zh, zhEsc]] };
+            let missing = [];
+            for (const [root, groups] of Object.entries(want)) {
+              const left = new Set(groups.map((_, i) => i));
+              const walk = d => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n), s = fs.statSync(p);
+                if (s.isDirectory()) { walk(p); continue; }
+                if (!/\.(m?js|cjs|json)$/.test(n) || s.size > 64 * 1024 * 1024) continue;
+                const t = fs.readFileSync(p, "utf8");
+                for (const i of [...left]) if (groups[i].some(x => t.includes(x))) left.delete(i); } };
+              walk(root);
+              missing.push(...[...left].map(i => root + ": " + groups[i][0]));
+            }
+            if (missing.length) { console.error("missing LINE strings: " + missing.join("; ")); process.exit(1); }
+            console.log("LINE door and card present in the image");'
       - name: File generation and delivery smokes of the adopted HA release on the Podman image
         shell: bash
         run: |

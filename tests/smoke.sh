@@ -95,6 +95,25 @@ if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split("."));
 else
   ok "core ${core:-unknown} has no About releases/feedback links to check"
 fi
+# From HA 0.1.10 (shared patch 0039) the entrance has a LINE webhook door under /hooks/line/. No LINE account
+# is needed: an unknown 32-hex address is refused with 404 "Unknown LINE channel" before any signature is read,
+# and GET answers 405. Older HA images have no door.
+ha=$(podman inspect --format '{{index .Config.Labels "io.hass.version"}}' woowtechbot 2>/dev/null || true)
+if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 1, 10) else 1)' "${ha:-0}" 2>/dev/null; then
+  line_addr=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  line_answer() { curl -s --max-time 15 -w '\n%{http_code}' "$@" | python3 -I -c '
+import json, sys
+*body, code = sys.stdin.read().split("\n")
+try: err = json.loads("\n".join(body)).get("error", "")
+except Exception: err = ""
+print(code, err)'; }
+  got=$(line_answer -X POST -H 'content-type: application/json' --data '{"destination":"Usmoke","events":[]}' "$base/hooks/line/$line_addr")
+  if [[ $got == "404 Unknown LINE channel" ]]; then ok "the LINE webhook door refuses an unknown address (HA $ha)"; else bad "POST /hooks/line/<unknown> answered '$got', want 404 Unknown LINE channel"; fi
+  got=$(line_answer "$base/hooks/line/$line_addr")
+  if [[ $got == "405 LINE deliveries are POST requests" ]]; then ok "the LINE webhook door takes POST only"; else bad "GET /hooks/line/<unknown> answered '$got', want 405"; fi
+else
+  ok "HA ${ha:-unknown} has no LINE webhook door to check"
+fi
 check "the web app has the bubble helmet icons, not the robot ones" in_box node /opt/woowtechbot-podman/brand.cjs --check /app/dist
 page=$(curl -s --max-time 10 "$base/")
 v=$(sed -n 's/.*app-icon\.svg?v=\([0-9a-f]*\)".*/\1/p' <<<"$page" | head -1)
@@ -117,8 +136,14 @@ to_bytes() { local v=${1,,}; case $v in *g) echo $((${v%g} * 1024 ** 3)) ;; *m) 
 want_limits="$(to_bytes "$(ql_env_get WOOW_WTB_MEMORY)") $(to_bytes "$(ql_env_get WOOW_WTB_MEMORY)") $(awk -v c="$(ql_env_get WOOW_WTB_CPUS)" 'BEGIN { printf "%d", c * 1e9 }') $(ql_env_get WOOW_WTB_PIDS_LIMIT)"
 got_limits=$(podman inspect --format '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' woowtechbot)
 if [[ $got_limits == "$want_limits" ]]; then ok "memory, swap, CPU and process limits are in force"; else bad "limits are '$got_limits', want '$want_limits'"; fi
-check "a settings error stops the container with 78" bash -c \
-  "podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m -e WTB_LLM_GW_MAX_TOKENS=0 '$WTB_IMAGE' node /opt/woowtechbot-podman/entry.cjs --check; test \$? = 78"
+# 0.1.9: every setting is optional. A wrong or half-filled one leaves its feature off (named with a reason
+# code in the log); the check still passes, and an env file with every value empty passes too.
+check "a half-filled feature is left off, the settings check passes" bash -c \
+  "podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m -e WTB_LLM_GW_MAX_TOKENS=0 -e WTB_ANDROID_PUSH_ENABLED=true '$WTB_IMAGE' node /opt/woowtechbot-podman/entry.cjs --check 2>&1 | grep -q 'android_push: missing_relay_url'"
+check "an env file with every value empty passes the settings check" bash -c \
+  "sed 's/=.*/=/' '$REPO/config/woowtechbot.env.example' >'${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke-empty.env' && podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m --env-file '${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke-empty.env' '$WTB_IMAGE' node /opt/woowtechbot-podman/entry.cjs --check; rc=\$?; rm -f '${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke-empty.env'; test \$rc = 0"
+check "the feature status file has only names and reason codes" in_box node -e \
+  "const d=JSON.parse(require('fs').readFileSync('/data/.woowtechbot-feature-status.json','utf8')); if (d.schema!=='woowtechbot-feature-status-v1'||!d.features.every(f=>Object.keys(f).sort().join()==='enabled,name,reason')) process.exit(1)"
 
 if ((pairing)); then
   tmp=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/wtb-smoke.XXXXXX")

@@ -1,12 +1,12 @@
 {
   "arch": "amd64",
-  "release": "0.1.8",
+  "release": "0.1.10",
   "image": "ghcr.io/woowtech/amd64-woowtechbot",
-  "commit": "6514d5a31324ba5f87659c812f8d28870f2d8980",
-  "run": 52301638595,
-  "manifest": "sha256:b3e143fa22d76d5b6e2e3713679a06c1cc962a615290f7811ab84a77124a5ea2",
-  "config": "sha256:57d1423c63835cde41dab57e879cd6bd62f9463c522154b2ab5a04e5e30b69ae",
-  "layers": 41,
-  "compressed_bytes": 2823251744,
+  "commit": "30dccce220c5f195860b1da93c98a2ac3e4eb03b",
+  "run": 52531648911,
+  "manifest": "sha256:6ce1823b52d83bf17bc0d68bd1a8759fd67a251dc4b7014bb145df3e67422277",
+  "config": "sha256:92bddfdf9ee62e72849ffcba01d58be3f8f18fefa58aa6c6a9d3d1682b0ae62e",
+  "layers": 42,
+  "compressed_bytes": 2823981904,
   "public_manifest_config": true
 }

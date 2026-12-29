@@ -3,6 +3,24 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.10-1
+
+基底改為 HA 外掛 0.1.10 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.10`，manifest `sha256:6ce1823b…`，config `sha256:92bddfdf…`，42 層，HA commit `30dccce2`，映像發布 run 52531648911）。安裝時依發布紀錄核對全部 42 層；`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.10` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.10 的鎖檔逐位元組相同。核心仍是 OpenMausBot 0.1.219，資料格式不變。0.1.9-1 沒有單獨發布，它的內容併在這一版。
+
+- 新增 **LINE 頻道**（HA 0.1.10，共用補丁 0039）：機器人可以直接回答 LINE 官方帳號的客人。在機器人「連線」頁的 LINE 卡片貼上 Channel ID 與 Channel secret 後連線。需要 `WTB_PUBLIC_URL` 是 LINE 連得到的 https 網址、`/hooks/` 能從網際網路連入，容器要能連到 `api.line.me`。帳號原本接到別的服務（例如 Odoo 的 LINE 模組）時不會被蓋掉，要按「改由這個機器人接」才改接；推播補送有每月（預設 200 則）與每位客人每天 20 則的上限。客人的訊息照 Bot API 的方式處理，讀不到檔案與其他對話、不能用應用程式或執行指令，但機器人的指示與記憶每位客人都問得到。冷備份匯出整個資料卷，裡面有加密的 Channel secret 和它的金鑰，所以備份等於含有 Channel secret；搬到另一台主機前先在舊的那台中斷連線。說明見 README「讓機器人回答 LINE 官方帳號的客人」。
+- HA 0.1.9 的受保護 Odoo MCP 同步兩個邊界情況（沒開連線時清理舊項目逾時或被拒只記警告、不停止）隨 HA 映像帶進來。
+- CI 的 `base-image` 工作在建好 Podman 映像後，離線檢查映像裡的伺服器程式帶有 LINE 的 webhook 入口、網頁帶有 LINE 卡片與繁體中文提示；`tests/smoke.sh` 在主機上經本機入口送一個不存在的 LINE 位址，確認回 404「Unknown LINE channel」、GET 回 405（不需要 LINE 帳號）。
+- 所有設定都是選填（依 HA 0.1.9）。設定頁的「時區」「同時任務數」不再必填（留空用 Asia/Taipei、3），
+  每一項說明都標「選填」並寫明留空的行為。容器進入點 `entry.cjs` 不再因設定擋下啟動：開關打開但欄位沒填、
+  只填一半或格式不對（Android 推播、公司登入信代寄、Cloudflare Access、模型輸出上限閘道、服務網址、發布網站網址、
+  首位管理員 email、Odoo MCP 網址）時，只有那一項不啟用，其他照常啟動；數值類設定格式不對時改用預設值。每一項寫一行
+  日誌（功能名＋原因代碼，不含任何設定值或密鑰），並寫入 `/data/.woowtechbot-feature-status.json`
+  （`woowtechbot-feature-status-v1`），Cockpit 的 woowtechbot 頁在「服務狀態」列出「XX 未啟用：…」。
+  `entry.cjs --check` 因此只在映像本身拒絕預設值時才回 78。安裝參數 `WOOW_WTB_*` 留空時用預設值；第一次執行
+  `install.sh` 直接用預設值安裝啟動（`--review-first` 保留舊的「先停下來看設定檔」）。`check-public.sh` 在沒設
+  `WTB_PUBLIC_URL` 時說明只能用瀏覽器＋Cockpit 配對，不再當成錯誤。沒填首位管理員 email 時，第一個用 Cockpit 頁
+  一次性配對碼登入的人就是管理員（配對碼一律帶管理員權限，行為不變，補上測試與說明）。
+
 ## 0.1.8-1
 
 應用程式核心從 0.1.207 更新到上游 OpenMausBot 0.1.219，沿用同一套 woowtechbot 補丁（品牌、關於頁、繁體中文、整合修正、檔案產生與預覽、工作區暫存、訊息下載沙盒）。基底固定為 HA 外掛 0.1.8 的 amd64 映像，安裝時依發布紀錄核對全部 41 層；`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py` 依發布紀錄一次產生，`config/core.lock.json` 與 HA 0.1.8 的鎖檔逐位元組相同。

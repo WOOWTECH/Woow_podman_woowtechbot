@@ -15,7 +15,9 @@
 #                      (private: --gh-auth or podman login). It is checked on this host first, without
 #                      running anything from it: labels, base layers, the two Google files (size and
 #                      SHA-256) and the Podman files; then the offline ACP check. Excludes --rebuild.
-#   --accept-defaults  on the first run, continue with the example settings instead of stopping
+#   --review-first     on the first run, create the settings file and stop so it can be edited
+#                      first (every setting is optional, so by default the first run goes on)
+#   --accept-defaults  accepted for older scripts; continuing is the default now
 #   --no-start         install the files and daemon-reload only
 #   --restart          restart woowtechbot even when its units and settings look unchanged: a podman
 #                      secret replaced with a new value changes neither (the Cockpit settings page passes it)
@@ -34,7 +36,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 # shellcheck source=render-args.sh
 . "$REPO/scripts/render-args.sh"
 
-sets=() gh_auth=0 rebuild=0 accept=0 no_start=0 force_restart=0 adopt=0 adopt_ref=''
+sets=() gh_auth=0 rebuild=0 review=0 no_start=0 force_restart=0 adopt=0 adopt_ref=''
 while (($#)); do
   case $1 in
     --set) (($# >= 2)) || ql_die "--set needs KEY=VALUE"; sets+=("$2"); shift ;;
@@ -43,11 +45,12 @@ while (($#)); do
     --rebuild) rebuild=1 ;;
     --adopt-image) (($# >= 2)) || ql_die "--adopt-image needs an image reference"; adopt=1; adopt_ref=$2; shift ;;
     --adopt-image=*) adopt=1; adopt_ref=${1#--adopt-image=} ;;
-    --accept-defaults) accept=1 ;;
+    --review-first) review=1 ;;
+    --accept-defaults) review=0 ;;
     --no-start) no_start=1 ;;
     --restart) force_restart=1 ;;
     --dry-run) export QL_DRY_RUN=1 ;;
-    -h | --help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,28p' "$0"; exit 0 ;;
     *) ql_die "unknown option $1 (see --help)" ;;
   esac
   shift
@@ -356,16 +359,17 @@ if ((${#sets[@]})) && [[ -f $ENV_FILE && -O $ENV_FILE ]]; then
 fi
 ql_env_ensure "$ENV_EXAMPLE" "$ENV_FILE"
 app_record_package_dir
-if [[ $QL_ENV_CREATED == 1 && $accept == 0 && ${#sets[@]} == 0 ]]; then
-  ql_info "review $ENV_FILE (at least WTB_PUBLIC_URL), then run $0 again (or pass --accept-defaults)"
+if [[ $QL_ENV_CREATED == 1 && $review == 1 && ${#sets[@]} == 0 ]]; then
+  ql_info "review $ENV_FILE (every setting is optional), then run $0 again"
   exit 0
 fi
+[[ $QL_ENV_CREATED != 1 ]] || ql_info "created $ENV_FILE with the defaults; every setting is optional (the Cockpit settings page or the file can change them later)"
 ((${#sets[@]} == 0 || sets_applied)) || app_apply_sets "${sets[@]}"
 app_env_load
 app_env_overlay "${sets[@]}"
 app_refuse_env_secrets
-port=$(ql_env_get WOOW_WTB_PORT)
-bind=$(ql_env_get WOOW_WTB_BIND)
+port=$(wtb_knob WOOW_WTB_PORT)
+bind=$(wtb_knob WOOW_WTB_BIND)
 
 # ---- 3. legacy guards -------------------------------------------------------------------------
 app_guard_containers
@@ -453,7 +457,7 @@ cat >&2 <<EOF
 $APP $WTB_VERSION is installed and healthy (image $WTB_BASE_TAG).
   Entrance   http://$host:$port/ ${public:+(public: $public)}
   Pairing    scripts/pair.sh browser   one-time browser code for an administrator
-             scripts/pair.sh phone     phone app QR and code (needs WTB_PUBLIC_URL)
+             scripts/pair.sh phone     phone app QR and code (needs WTB_PUBLIC_URL; optional)
   Settings   $ENV_FILE (edit, then run scripts/install.sh again)
   Secrets    scripts/secret.sh list
 EOF
