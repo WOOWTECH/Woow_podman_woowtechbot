@@ -1,0 +1,163 @@
+name: runner real-host test (test branch only)
+# Test branch only, never on main. A disposable GitHub-hosted Ubuntu 24.04 runner stands in for a throwaway VM:
+# published 0.1.8-1 install (main 7df81bc, HA 0.1.8 base from GHCR) -> synthetic data -> plain and age backups -> upgrade to
+# the 0.1.11-1 draft (PR #38 58cfd0a + trial commit 08d0808 with HA main ede6c7bd's core.lock.json; runner-only
+# prepare-ha-upgrade.py --release 0.1.11 pins) on the UNPUBLISHED HA 0.1.11 candidate (HA main ede6c7bd, LINE patch 0039
+# revision 6, built by the HA trial run on wtb/0530-podman-0111-trial) -> smoke (incl. the LINE webhook door and the
+# chat.viaLine caption) / About (woowtechbot 0.1.11-1, core 0.1.219, GitHub link) / LINE door without a LINE account ->
+# first start -> feature status file -> derivative file smokes -> 0.1.11-1 backup and restore -> managed MCP -> start with
+# every setting empty -> rollback drill to 0.1.8-1 -> uninstall --purge. The script is .github/runner-realtest/vm-test.sh,
+# run as the runner user (rootless Podman, systemd user manager, linger). Only result.json, steps.jsonl and the step logs
+# are uploaded. The managed MCP steps use a fake Odoo endpoint on this runner, never a real service.
+# GitHub only dispatches workflows that exist on the default branch, and this file must never be on main,
+# so a push to this one test branch (and nothing else: no main, no pull_request) starts it.
+on:
+  push:
+    branches: [wtb/0530-podman-0.1.11-1-realtest]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: runner-realtest-0.1.11-0530
+  cancel-in-progress: true
+
+jobs:
+  realtest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    env:
+      WTB_I_AM_TEST_VM: "1"
+      WTB_OUT: /home/runner/vm-test-out
+      WTB_HA_ARCHIVE: /home/runner/ha-candidate/ha-candidate-amd64.tar.zst
+      WTB_HA_META: /home/runner/ha-candidate/ha-candidate.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: wrapper
+
+      - name: Free runner disk (preinstalled toolchains this test does not use)
+        run: |
+          df -h / /mnt | sed 's/^/before: /'
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache \
+            /usr/share/swift /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules \
+            /opt/microsoft /opt/google /opt/az /usr/share/miniconda /usr/local/julia* || true
+          sudo mkdir -p /opt/hostedtoolcache && sudo chown "$(id -u):$(id -g)" /opt/hostedtoolcache
+          docker system prune -af >/dev/null 2>&1 || true
+          sudo swapoff -a || true
+          sudo rm -f /mnt/swapfile /swapfile || true
+          df -h / /mnt | sed 's/^/after: /'
+
+      - name: Node and headless Chromium for the About check (after the disk clean-up removed the preinstalled ones)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install playwright and Chromium (runner only, not in the product)
+        run: |
+          set -euo pipefail
+          mkdir -p /home/runner/pw
+          cd /home/runner/pw
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --silent playwright@1.49.1
+          npx --no-install playwright install --with-deps chromium >/dev/null
+          node -e 'const { chromium } = require("playwright"); console.log("playwright ok, chromium", chromium.executablePath())'
+
+      - name: Download the HA 0.1.11 candidate (cross-repo artifact; HA main ede6c7bd, image version 0.1.11)
+        uses: actions/download-artifact@v4
+        with:
+          name: ha-0.1.11-candidate-amd64
+          repository: WOOWTECH/Woow_ha_woowtechbot_add_on
+          run-id: 52617343043
+          github-token: ${{ github.token }}
+          path: /home/runner/ha-candidate
+
+      - name: Check the candidate archive against its metadata
+        run: |
+          set -euo pipefail
+          ls -l /home/runner/ha-candidate
+          python3 -I - /home/runner/ha-candidate <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          d = Path(sys.argv[1]); meta = json.loads((d / 'ha-candidate.json').read_text())
+          assert (d / meta.get('archive', 'ha-candidate-amd64.tar.zst')).name == 'ha-candidate-amd64.tar.zst', meta.get('archive')
+          h = hashlib.sha256()
+          with open(d / 'ha-candidate-amd64.tar.zst', 'rb') as f:
+              for chunk in iter(lambda: f.read(1 << 20), b''): h.update(chunk)
+          assert h.hexdigest() == meta['archive_sha256'], 'archive sha256 mismatch'
+          print('candidate ok:', json.dumps({k: meta.get(k) for k in ('config_id', 'ha_commit', 'run_id', 'version', 'podman_commit')}))
+          PY
+
+      - name: Runner as a disposable test host
+        run: |
+          set -euo pipefail
+          . /etc/os-release; echo "$PRETTY_NAME, $(uname -r), $(nproc) cpu, $(free -g | awk '/Mem:/ {print $2}') GiB, user $(id -un)"
+          podman --version || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true
+          cp wrapper/.github/runner-realtest/vm-test.sh /home/runner/vm-test.sh
+          chmod 755 /home/runner/vm-test.sh
+          cp wrapper/.github/runner-realtest/about-check.cjs /home/runner/about-check.cjs
+
+      - name: Fake Odoo MCP endpoint on this runner (no real Odoo service is ever contacted)
+        run: |
+          set -euo pipefail
+          # The managed MCP steps turn the woow_prod connection on with https://woowtech-mcp-odoo.woowtech.io/private_vmtest/mcp.
+          # Both Odoo MCP host names point at this runner in /etc/hosts (Podman copies it into the container), where a
+          # self-signed TLS listener logs every attempt; the add-on's gateway trusts public CAs only, so no request completes.
+          ip=$(hostname -I | awk '{print $1}')
+          d=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=woowtech-mcp-odoo.woowtech.io \
+            -keyout "$d/key.pem" -out "$d/cert.pem" 2>/dev/null
+          sudo nohup python3 -I wrapper/.github/runner-realtest/fake-odoo.py "$ip" 443 "$d/cert.pem" "$d/key.pem" /home/runner/fake-odoo.log \
+            >/dev/null 2>&1 &
+          printf '%s woowtech-mcp-odoo.woowtech.io apun-mcp-odoo.woowtech.io\n' "$ip" | sudo tee -a /etc/hosts >/dev/null
+          for i in $(seq 1 20); do [[ -s /home/runner/fake-odoo.log ]] && break; sleep 0.5; done
+          getent hosts woowtech-mcp-odoo.woowtech.io
+          cat /home/runner/fake-odoo.log
+          echo "WTB_FAKE_ODOO_IP=$ip" >> "$GITHUB_ENV"
+          echo "WTB_FAKE_ODOO_LOG=/home/runner/fake-odoo.log" >> "$GITHUB_ENV"
+
+      - name: vm-test.sh (0.1.8-1 -> 0.1.11-1 candidate -> LINE door -> restore -> managed MCP -> empty settings -> rollback -> purge)
+        env:
+          WTB_ABOUT_CHECK: /home/runner/about-check.cjs
+          NODE_PATH: /home/runner/pw/node_modules
+        run: |
+          set -uo pipefail
+          cd /home/runner
+          bash /home/runner/vm-test.sh 2>&1 | tee /home/runner/vm-test-run.log
+          python3 -I -c '
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          print(d["state"], d["overall"], d["summary"], "stopped:", d["stopped_at"])
+          for s in d["steps"]: print("%2d %-24s %-4s %5ss %s" % (s["n"], s["name"], s["status"], s["seconds"], s["detail"][:200]))
+          sys.exit(0 if d["overall"] == "pass" else 1)' "$WTB_OUT/result.json"
+
+      - name: Collect results (no keys, cookies, backups or sources)
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p /home/runner/upload
+          cp -a "$WTB_OUT/result.json" "$WTB_OUT/steps.jsonl" /home/runner/upload/ 2>/dev/null || true
+          cp -a "$WTB_OUT/logs" /home/runner/upload/logs 2>/dev/null || true
+          # The runner-made 0.1.11-1 pin inputs (public image metadata only) for a local release-day rehearsal.
+          mkdir -p /home/runner/upload/pins
+          cp -a "$WTB_OUT"/pins/amd64-config.json "$WTB_OUT"/pins/amd64-manifest.json "$WTB_OUT"/pins/amd64-receipt.json "$WTB_OUT"/pins/pins.patch /home/runner/upload/pins/ 2>/dev/null || true
+          cp -a /home/runner/vm-test-run.log /home/runner/upload/ 2>/dev/null || true
+          cp -a /home/runner/fake-odoo.log /home/runner/upload/ 2>/dev/null || true
+          # Belt and braces: nothing private goes into the artifact.
+          find /home/runner/upload \( -name 'cookies' -o -name 'age-identity' -o -name '*.key' -o -name 'body.json' -o -name 'code.json' \) -print -delete
+          if grep -rlE 'AGE-SECRET-KEY-|"code": *"[0-9A-Z-]{6,}"' /home/runner/upload; then echo 'secret-looking content found, not uploading those files'; \
+            grep -rlE 'AGE-SECRET-KEY-|"code": *"[0-9A-Z-]{6,}"' /home/runner/upload | xargs -r rm -f; fi
+          ls -lR /home/runner/upload | head -60
+          df -h / | tail -1
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runner-realtest-results
+          path: /home/runner/upload
+          retention-days: 7
+          if-no-files-found: warn
