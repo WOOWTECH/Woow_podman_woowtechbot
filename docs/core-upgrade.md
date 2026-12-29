@@ -11,8 +11,8 @@ for the new HA layer chain, native runtime and package version. Missing labels,
 a mismatched source lock and reused layers stop the update. Review that diff before
 building. Never substitute example digests or a mutable tag.
 
-Package 0.1.10-1 pins the HA 0.1.10 amd64 image (42 layers) with core 0.1.219
-and the shared LINE channel patch 0039. This release
+Package 0.1.11-1 pins the HA 0.1.11 amd64 image (42 layers) with core 0.1.219
+and the shared LINE channel patch 0039 (sixth revision, port ce86da96). This release
 uses the verified native Linux amd64 CLI from scripts/native/release.json and an
 isolated ACP initialize probe. The optional offline archive for this version is the
 pinned tar.gz. A fresh Google sign-in may be required.
@@ -21,8 +21,8 @@ When the next HA release carries a newer shared core, first copy its core.lock.j
 byte for byte to config/core.lock.json, then run scripts/prepare-ha-upgrade.py. While
 the two disagree, only that script and scripts/test-local-core.py may load the old pins
 (they pass WTB_PIN_UPDATE); every other caller still refuses a lock that does not match
-CORE_SHA256. Packages 0.1.8-1 (HA 0.1.8) and 0.1.10-1 (HA 0.1.10, the same core 0.1.219 with
-patch 0039 added to the lock) were prepared this way.
+CORE_SHA256. Packages 0.1.8-1 (HA 0.1.8), 0.1.10-1 (HA 0.1.10, the same core 0.1.219 with
+patch 0039 added to the lock) and 0.1.11-1 (HA 0.1.11, patch 0039 revision 6) were prepared this way.
 
 Before first start on 0.1.219, stop writes and verify an independent backup and a
 restore with the old version. Format 2 workspaces require that restore to roll back.

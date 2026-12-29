@@ -114,6 +114,13 @@ print(code, err)'; }
 else
   ok "HA ${ha:-unknown} has no LINE webhook door to check"
 fi
+# From HA 0.1.11 (patch 0039 revision 6) a customer's LINE message carries its own caption ("Sent through LINE",
+# key chat.viaLine) instead of the Bot API one.
+if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 1, 11) else 1)' "${ha:-0}" 2>/dev/null; then
+  check "the web app captions LINE messages (chat.viaLine, HA $ha)" in_box grep -rqF chat.viaLine /app/dist
+else
+  ok "HA ${ha:-unknown} has no LINE message caption to check"
+fi
 check "the web app has the bubble helmet icons, not the robot ones" in_box node /opt/woowtechbot-podman/brand.cjs --check /app/dist
 page=$(curl -s --max-time 10 "$base/")
 v=$(sed -n 's/.*app-icon\.svg?v=\([0-9a-f]*\)".*/\1/p' <<<"$page" | head -1)

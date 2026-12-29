@@ -140,6 +140,17 @@ jobs:
             }
             if (missing.length) { console.error("missing LINE strings: " + missing.join("; ")); process.exit(1); }
             console.log("LINE door and card present in the image");'
+          # 0.1.11 (HA 0.1.11, patch 0039 revision 6): LINE messages carry the "Sent through LINE" caption (chat.viaLine).
+          # Checked only when the pinned HA base is 0.1.11 or later, so this draft stays green on the 0.1.10 pins.
+          ha=$(podman image inspect --format '{{index .Config.Labels "io.hass.version"}}' "$WTB_IMAGE")
+          if python3 -I -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 1, 11) else 1)' "${ha:-0}"; then
+            podman run --rm --network=none --read-only --user maus --tmpfs /tmp:rw,mode=1777,size=64m \
+              --entrypoint grep "$WTB_IMAGE" -rqF chat.viaLine /app/dist \
+              || { echo "::error::HA $ha image lacks the chat.viaLine caption"; exit 1; }
+            echo "HA $ha: LINE message caption present"
+          else
+            echo "HA ${ha:-unknown} base: no LINE message caption to check (from 0.1.11)"
+          fi
       - name: File generation and delivery smokes of the adopted HA release on the Podman image
         shell: bash
         run: |
