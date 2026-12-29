@@ -30,7 +30,6 @@ if [[ ${WTB_I_AM_TEST_VM:-} != 1 && $VM_HOST != wtb-podman* ]]; then
 fi
 
 OUT=${WTB_OUT:-$HOME/vm-test-out}
-TRIAL_REF=${WTB_TRIAL_REF:-68e14f0e461f64f0943c39fd75cf69622ef746cb}
 MAIN_REF=${WTB_MAIN_REF:-7df81bca9947e8fa94957fb5018282c34af9930f}
 REPO_URL=${WTB_REPO_URL:-https://github.com/WOOWTECH/Woow_podman_woowtechbot.git}
 HA_REPO_URL=${WTB_HA_REPO_URL:-https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git}
@@ -55,7 +54,7 @@ export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTI
 
 # ---- bookkeeping ------------------------------------------------------------------------------
 NEW_BASE='' UPG_EPOCH='' UPG_NRESTARTS='' UPG_MAINPID_TS='' UPG_CID=''
-CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-}
+CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-68e14f0e461f64f0943c39fd75cf69622ef746cb}
 MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_OLD='' ABOUT_DETAIL=''
 DETAIL='' STOPPED=''
 n=0
