@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# vm-test.sh: woowtechbot Podman edition, real-host test of 0.1.7-1 (main) -> 0.1.8-1 (trial on the
-# unpublished HA 0.1.8 candidate, core OpenMausBot 0.1.219), run INSIDE a disposable Ubuntu 24.04
+# vm-test.sh: woowtechbot Podman edition, real-host test of the published 0.1.8-1 (main 7df81bc, HA 0.1.8
+# base from GHCR) -> the 0.1.9-1 candidate (Podman 0.1.9 draft on the unpublished HA 0.1.9 candidate
+# be50879, core OpenMausBot 0.1.219), run INSIDE a disposable Ubuntu 24.04
 # VM as an ordinary sudo user (cloud-init user "tester"). Never run it on a real host: it installs,
 # upgrades, restores, rolls back and finally purges the woowtechbot Podman install of this user.
 #
 # Inputs (environment; defaults in brackets):
-#   WTB_HA_ARCHIVE   docker-archive of the HA 0.1.8 candidate, zstd   [~/ha-candidate/ha-candidate-amd64.tar.zst]
+#   WTB_HA_ARCHIVE   docker-archive of the HA 0.1.9 candidate, zstd   [~/ha-candidate/ha-candidate-amd64.tar.zst]
 #   WTB_HA_META      its metadata json from the HA trial run          [~/ha-candidate/ha-candidate.json]
 #                    keys: config_id, ha_commit, run_id, version, archive_sha256, podman_commit
 #   WTB_TRIAL_REF    Podman commit to upgrade to (the trial branch)    [podman_commit from WTB_HA_META]
-#   WTB_MAIN_REF     Podman 0.1.7-1 commit (main)                      [996b39e4aefaa56dfa34448a88fd4404e9e22c1e]
+#   WTB_MAIN_REF     Podman 0.1.8-1 commit (main)                      [7df81bca9947e8fa94957fb5018282c34af9930f]
 #   WTB_REPO_URL     [https://github.com/WOOWTECH/Woow_podman_woowtechbot.git]
 #   WTB_HA_REPO_URL  [https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git]
 #   WTB_OUT          results, logs, backups key                        [~/vm-test-out]
@@ -20,9 +21,13 @@
 # Run:   nohup bash ~/vm-test.sh > ~/vm-test-run.log 2>&1 &
 # Watch: cat ~/vm-test-out/result.json   (rewritten after every step; "state": running|done)
 #
-# The 0.1.8-1 checkout is the trial branch plus the pins scripts/prepare-ha-upgrade.py writes for
-# the loaded candidate (the same release recipe the real 0.1.8-1 commit will use, fed with a
+# The 0.1.9-1 checkout is the trial branch plus the pins scripts/prepare-ha-upgrade.py --release 0.1.9
+# writes for the loaded candidate (the same release recipe the real 0.1.9-1 commit will use, fed with a
 # receipt made from the local image instead of the registry). It is committed only in this VM.
+# The HA candidate is built from a branch whose config.yaml still says 0.1.8 (the HA release bumps it), so
+# its io.hass.version / org.opencontainers.image.version labels are 0.1.8 and prepare-ha-upgrade.py
+# --release 0.1.9 refuses it. The pins step therefore makes a VM-only copy whose two version labels say
+# 0.1.9 (same layers, same core and revision labels; only the config blob changes) and pins that copy.
 # No step prints a pairing code, cookie or key. The age key is a test key made here.
 set -uo pipefail
 umask 022
@@ -38,11 +43,11 @@ fi
 OUT=${WTB_OUT:-$HOME/vm-test-out}
 HA_ARCHIVE=${WTB_HA_ARCHIVE:-$HOME/ha-candidate/ha-candidate-amd64.tar.zst}
 HA_META=${WTB_HA_META:-$HOME/ha-candidate/ha-candidate.json}
-MAIN_REF=${WTB_MAIN_REF:-996b39e4aefaa56dfa34448a88fd4404e9e22c1e}
+MAIN_REF=${WTB_MAIN_REF:-7df81bca9947e8fa94957fb5018282c34af9930f}
 REPO_URL=${WTB_REPO_URL:-https://github.com/WOOWTECH/Woow_podman_woowtechbot.git}
 HA_REPO_URL=${WTB_HA_REPO_URL:-https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git}
 PODMAN_REPO_WEB=https://github.com/WOOWTECH/Woow_podman_woowtechbot
-SRC=$OUT/src V017=$OUT/src/podman-0.1.7-1 V018=$OUT/src/podman-0.1.8-1 HA=$OUT/src/ha
+SRC=$OUT/src VOLD=$OUT/src/podman-0.1.8-1 VNEW=$OUT/src/podman-0.1.9-1 HA=$OUT/src/ha
 PRIV=$OUT/private B=$OUT/backups
 STEPS=$OUT/steps.jsonl RESULT=$OUT/result.json
 BACKUP_ROOT=$HOME/.local/share/woow-backups/woowtechbot
@@ -61,9 +66,9 @@ export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}
 
 # ---- bookkeeping ------------------------------------------------------------------------------
-UPG_EPOCH='' UPG_NRESTARTS='' UPG_MAINPID_TS='' UPG_CID=''
+NEW_BASE='' UPG_EPOCH='' UPG_NRESTARTS='' UPG_MAINPID_TS='' UPG_CID=''
 CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-}
-MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_017='' ABOUT_DETAIL=''
+MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_OLD='' ABOUT_DETAIL=''
 DETAIL='' STOPPED=''
 n=0
 
@@ -250,7 +255,7 @@ s_preflight() {
   free_gb=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9)
   mem_gb=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
   ((free_gb >= 25)) || fail "only ${free_gb} GiB free in $HOME, need 25" || return 1
-  # The ghcr base of 0.1.7-1 must be reachable anonymously (install.sh pulls it by digest).
+  # The ghcr base of 0.1.8-1 (main) must be reachable anonymously (install.sh pulls it by digest).
   local tok
   tok=$(curl -s --max-time 20 'https://ghcr.io/token?scope=repository:woowtech/amd64-woowtechbot:pull' | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')
   [[ -n $tok ]] || fail "ghcr.io anonymous pull token refused (is the HA package public?)" || return 1
@@ -269,16 +274,17 @@ print(d["config_id"], d["ha_commit"], d["run_id"], d["version"], d.get("podman_c
   if [[ -n $meta_podman && $meta_podman != "$TRIAL_REF" ]]; then
     say "note: WTB_TRIAL_REF $TRIAL_REF differs from the commit the HA trial built ($meta_podman)"
   fi
-  git clone -q "$REPO_URL" "$V017" && git -C "$V017" checkout -q --detach "$MAIN_REF" || return 1
-  git clone -q "$REPO_URL" "$V018" || return 1
-  git -C "$V018" fetch -q origin "$TRIAL_REF" 2>/dev/null || :
-  git -C "$V018" checkout -q --detach "$TRIAL_REF" || return 1
+  git clone -q "$REPO_URL" "$VOLD" && git -C "$VOLD" checkout -q --detach "$MAIN_REF" || return 1
+  git clone -q "$REPO_URL" "$VNEW" || return 1
+  git -C "$VNEW" fetch -q origin "$TRIAL_REF" 2>/dev/null || :
+  git -C "$VNEW" checkout -q --detach "$TRIAL_REF" || return 1
   git clone -q --filter=blob:none --no-checkout "$HA_REPO_URL" "$HA" || return 1
   git -C "$HA" fetch -q origin "$HA_COMMIT" 2>/dev/null || :
   git -C "$HA" checkout -q --detach "$HA_COMMIT" || return 1
-  [[ $(cat "$V017/VERSION") == 0.1.7-1 ]] || fail "main is not 0.1.7-1" || return 1
-  cmp -s "$V018/config/core.lock.json" "$HA/core.lock.json" || fail "Podman trial core lock differs from the HA candidate's" || return 1
-  DETAIL="main $(git -C "$V017" rev-parse --short HEAD), trial $(git -C "$V018" rev-parse --short HEAD), HA $(git -C "$HA" rev-parse --short HEAD)"
+  [[ $(cat "$VOLD/VERSION") == 0.1.8-1 ]] || fail "main is not 0.1.8-1" || return 1
+  [[ $(cat "$VNEW/VERSION") == 0.1.8-1 ]] || fail "the 0.1.9 draft's VERSION is $(cat "$VNEW/VERSION"), want 0.1.8-1 before the pins" || return 1
+  cmp -s "$VNEW/config/core.lock.json" "$HA/core.lock.json" || fail "Podman trial core lock differs from the HA candidate's" || return 1
+  DETAIL="main $(git -C "$VOLD" rev-parse --short HEAD), trial $(git -C "$VNEW" rev-parse --short HEAD), HA $(git -C "$HA" rev-parse --short HEAD)"
 }
 
 s_ha_load() {
@@ -288,7 +294,7 @@ s_ha_load() {
     || fail "archive sha256 does not match the metadata" || return 1
   zstd -dc "$HA_ARCHIVE" | podman load || return 1
   [[ $(image_id "$CONFIG_ID") == "${CONFIG_ID#sha256:}" ]] || fail "loaded image ID differs from $CONFIG_ID" || return 1
-  lock_sha=$(sha256sum "$V018/config/core.lock.json" | cut -d' ' -f1)
+  lock_sha=$(sha256sum "$VNEW/config/core.lock.json" | cut -d' ' -f1)
   l() { podman image inspect --format "{{index .Config.Labels \"$1\"}}" "$CONFIG_ID"; }
   [[ $(l io.hass.version) == 0.1.8 && $(l io.woowtech.core.version) == 0.1.219 \
     && $(l io.woowtech.core.sha256) == "$lock_sha" && $(l org.opencontainers.image.revision) == "$HA_COMMIT" ]] \
@@ -297,119 +303,157 @@ s_ha_load() {
   DETAIL="loaded $CONFIG_ID (HA 0.1.8, core 0.1.219, core lock ${lock_sha:0:12}, $(podman image inspect --format '{{len .RootFS.Layers}}' "$CONFIG_ID") layers)"
 }
 
-# The 0.1.8-1 pins, made by the package's own release tool from the loaded image.
-s_pins() {
-  local dir=$OUT/ha-dir work=$OUT/pins
-  rm -rf "$dir" "$work"
-  mkdir -p "$work"
-  podman save --format docker-dir -o "$dir" "$CONFIG_ID" || return 1
-  python3 -I - "$dir" "$CONFIG_ID" "$RUN_ID" "$HA_COMMIT" "$work" <<'PY' || return 1
+# The 0.1.9-1 pins, made by the package's own release tool (--release 0.1.9) from a 0.1.9-labelled copy
+# of the loaded image (see the header: the candidate's own version labels still say 0.1.8).
+# receipt_from DIR CONFIG RELEASE PREFIX: the release receipt, raw config and manifest of a docker-dir into $work.
+receipt_from() {
+  python3 -I - "$1" "$2" "$RUN_ID" "$HA_COMMIT" "$work" "$3" "$4" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
-d, cid, run, commit, w = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4], Path(sys.argv[5])
+d, cid, run, commit, w, rel, pre = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4], Path(sys.argv[5]), sys.argv[6], sys.argv[7]
 raw_m = (d / 'manifest.json').read_bytes(); m = json.loads(raw_m)
 cfg = (d / cid[7:]).read_bytes()
 assert 'sha256:' + hashlib.sha256(cfg).hexdigest() == cid, 'config blob digest'
 assert m['config']['digest'] == cid and m['config']['size'] == len(cfg), 'manifest config descriptor'
 labels = json.loads(cfg)['config']['Labels']
 assert labels['org.opencontainers.image.revision'] == commit, 'revision label'
-receipt = {'arch': 'amd64', 'release': '0.1.8', 'image': 'ghcr.io/woowtech/amd64-woowtechbot',
+receipt = {'arch': 'amd64', 'release': rel, 'image': 'ghcr.io/woowtech/amd64-woowtechbot',
            'commit': commit, 'run': run, 'manifest': 'sha256:' + hashlib.sha256(raw_m).hexdigest(),
            'config': cid, 'layers': len(m['layers']),
            'compressed_bytes': sum(l['size'] for l in m['layers']), 'public_manifest_config': True}
-(w / 'amd64-config.json').write_bytes(cfg); (w / 'amd64-manifest.json').write_bytes(raw_m)
-(w / 'amd64-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+(w / (pre + '-config.json')).write_bytes(cfg); (w / (pre + '-manifest.json')).write_bytes(raw_m)
+(w / (pre + '-receipt.json')).write_text(json.dumps(receipt, indent=2) + '\n')
 print(json.dumps(receipt))
 PY
+}
+
+s_pins() {
+  local dir=$OUT/ha-dir work=$OUT/pins refused
+  rm -rf "$dir" "$work"
+  mkdir -p "$work"
+  podman save --format docker-dir -o "$dir" "$CONFIG_ID" || return 1
+  receipt_from "$dir" "$CONFIG_ID" 0.1.9 orig || return 1
+  # The candidate as built: the release tool is expected to refuse --release 0.1.9 on its 0.1.8 labels.
+  if refused=$(cd "$VNEW" && python3 -B scripts/prepare-ha-upgrade.py "$work/orig-config.json" --manifest "$work/orig-manifest.json" \
+    --receipt "$work/orig-receipt.json" --release 0.1.9 --expected-config "$CONFIG_ID" 2>&1 >/dev/null); then
+    refused='accepted the 0.1.8-labelled candidate'
+  fi
+  say "release tool on the candidate as built: ${refused:-no message}"
+  # The VM-only 0.1.9-labelled copy: only io.hass.version and org.opencontainers.image.version change.
+  python3 -I - "$dir" "$CONFIG_ID" "$work" <<'PY' || return 1
+import hashlib, json, sys
+from pathlib import Path
+d, cid, w = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+m = json.loads((d / 'manifest.json').read_bytes())
+doc = json.loads((d / cid[7:]).read_bytes())
+labels = doc['config']['Labels']
+assert labels['io.hass.version'] == '0.1.8' and labels['org.opencontainers.image.version'] == '0.1.8', labels
+labels['io.hass.version'] = labels['org.opencontainers.image.version'] = '0.1.9'
+cfg = json.dumps(doc, separators=(',', ':')).encode()
+new = 'sha256:' + hashlib.sha256(cfg).hexdigest()
+(d / cid[7:]).unlink(); (d / new[7:]).write_bytes(cfg)
+m['config']['digest'], m['config']['size'] = new, len(cfg)
+(d / 'manifest.json').write_text(json.dumps(m))
+(w / 'new-base').write_text(new)
+print('0.1.9-labelled copy', new, 'of', cid, len(doc['rootfs']['diff_ids']), 'layers')
+PY
+  NEW_BASE=$(cat "$work/new-base")
+  podman load -i "$dir" || podman pull "dir:$dir" || return 1
   rm -rf "$dir"
-  (cd "$V018" && python3 -B scripts/prepare-ha-upgrade.py "$work/amd64-config.json" --manifest "$work/amd64-manifest.json" \
-    --receipt "$work/amd64-receipt.json" --release 0.1.8 --expected-config "$CONFIG_ID") >"$work/pins.patch" || return 1
-  git -C "$V018" apply "$work/pins.patch" || return 1
-  [[ $(cat "$V018/VERSION") == 0.1.8-1 ]] || fail "VERSION after the pins is $(cat "$V018/VERSION")" || return 1
-  git -C "$V018" -c user.name=vm-test -c user.email=vm-test@localhost commit -qam 'VM only: 0.1.8-1 pins for the loaded HA 0.1.8 candidate' || return 1
-  (cd "$V018" && python3 -I scripts/fetch-ha-base.py --verify-local) || fail "fetch-ha-base --verify-local" || return 1
-  DETAIL="prepare-ha-upgrade.py applied ($(git -C "$V018" diff --stat HEAD~1 | tail -1 | sed 's/^ *//')), --verify-local passes"
+  [[ $(image_id "$NEW_BASE") == "${NEW_BASE#sha256:}" ]] || fail "0.1.9-labelled copy did not load as $NEW_BASE" || return 1
+  [[ $(podman image inspect --format '{{json .RootFS.Layers}}' "$NEW_BASE") == "$(podman image inspect --format '{{json .RootFS.Layers}}' "$CONFIG_ID")" ]] \
+    || fail "the 0.1.9-labelled copy has other layers than the candidate" || return 1
+  podman save --format docker-dir -o "$dir" "$NEW_BASE" || return 1
+  receipt_from "$dir" "$NEW_BASE" 0.1.9 amd64 || return 1
+  rm -rf "$dir"
+  (cd "$VNEW" && python3 -B scripts/prepare-ha-upgrade.py "$work/amd64-config.json" --manifest "$work/amd64-manifest.json" \
+    --receipt "$work/amd64-receipt.json" --release 0.1.9 --expected-config "$NEW_BASE") >"$work/pins.patch" || return 1
+  git -C "$VNEW" apply "$work/pins.patch" || return 1
+  [[ $(cat "$VNEW/VERSION") == 0.1.9-1 ]] || fail "VERSION after the pins is $(cat "$VNEW/VERSION")" || return 1
+  git -C "$VNEW" -c user.name=vm-test -c user.email=vm-test@localhost commit -qam 'VM only: 0.1.9-1 pins for the 0.1.9-labelled HA candidate' || return 1
+  (cd "$VNEW" && python3 -I scripts/fetch-ha-base.py --verify-local) || fail "fetch-ha-base --verify-local" || return 1
+  DETAIL="candidate as built: release tool '${refused:0:120}'; 0.1.9-labelled copy $NEW_BASE (same layers); prepare-ha-upgrade.py --release 0.1.9 applied ($(git -C "$VNEW" diff --stat HEAD~1 | tail -1 | sed 's/^ *//')), VERSION 0.1.9-1, --verify-local passes"
 }
 
 s_pins_tests() {
   local out rc
-  out=$(cd "$V018" && python3 -B -m unittest discover -s tests -p 'test_*.py' 2>&1)
+  out=$(cd "$VNEW" && python3 -B -m unittest discover -s tests -p 'test_*.py' 2>&1)
   rc=$?
   say "$out"
   DETAIL="unit tests on the pinned checkout: $(tail -1 <<<"$out")"
   return $rc
 }
 
-s_install_017() {
-  (cd "$V017" && scripts/install.sh --accept-defaults) || return 1
+s_install_old() {
+  (cd "$VOLD" && scripts/install.sh --accept-defaults) || return 1
   set_base
-  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.7-1)" ]] || fail "running image is not 0.1.7-1" || return 1
-  get_health_version "$V017"
-  VERSION_017=$HV
-  [[ -n $VERSION_017 ]] || fail "installed 0.1.7-1 but no core version from /api/health anywhere" || return 1
-  DETAIL="installed 0.1.7-1, core $VERSION_017 ($HV_SRC)"
+  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1" || return 1
+  get_health_version "$VOLD"
+  VERSION_OLD=$HV
+  [[ -n $VERSION_OLD ]] || fail "installed 0.1.8-1 but no core version from /api/health anywhere" || return 1
+  DETAIL="installed 0.1.8-1, core $VERSION_OLD ($HV_SRC)"
 }
 
-s_smoke_017() { smoke "$V017"; }
+s_smoke_old() { smoke "$VOLD"; }
 
 s_marker() {
   MARKER=vmtest-$(python3 -I -c 'import secrets; print(secrets.token_hex(6))')
   podman exec woowtechbot sh -c 'umask 077; printf "%s" "$1" > /data/vm-test-marker.txt' sh "$MARKER" || return 1
   [[ $(marker_file) == "$MARKER" ]] || fail "marker file not written" || return 1
-  api_login "$V017" || fail "could not pair a session for the marker bot" || return 1
+  api_login "$VOLD" || fail "could not pair a session for the marker bot" || return 1
   local resp code
   resp=$(api -w '\n%{http_code}' --data "{\"name\":\"$MARKER\"}" "$BASE/api/bots")
   code=${resp##*$'\n'}
-  api_logout "$V017"
+  api_logout "$VOLD"
   say "POST /api/bots answered $code"
   if [[ $code == 200 || $code == 201 ]]; then
-    bot_listed "$V017" && BOT_FOUND=yes
+    bot_listed "$VOLD" && BOT_FOUND=yes
   fi
   [[ $BOT_FOUND == yes ]] || fail "marker bot not created (POST /api/bots $code); the marker file is still checked" || return 1
   DETAIL="marker $MARKER: bot and file in the data volume"
 }
 
-s_backup_017() {
+s_backup_old() {
   age-keygen -o "$PRIV/age-identity" >/dev/null 2>&1 || return 1
   chmod 600 "$PRIV/age-identity"
   local r
   r=$(age-keygen -y "$PRIV/age-identity")
-  (cd "$V017" && scripts/backup.sh --dest "$B/plain-017") || fail "plain backup" || return 1
-  (cd "$V017" && scripts/backup.sh --dest "$B/age-017" --age-recipient "$r") || fail "age backup" || return 1
-  (cd "$V017" && scripts/restore.sh "$B/plain-017" --verify-only) || fail "plain --verify-only" || return 1
-  (cd "$V017" && scripts/restore.sh "$B/age-017" --verify-only --identity "$PRIV/age-identity") || fail "age --verify-only" || return 1
-  [[ $(stat -c %a "$B/plain-017") == 700 && $(stat -c %a "$B/age-017") == 700 ]] || fail "backup directories are not 0700" || return 1
+  (cd "$VOLD" && scripts/backup.sh --dest "$B/plain-old") || fail "plain backup" || return 1
+  (cd "$VOLD" && scripts/backup.sh --dest "$B/age-old" --age-recipient "$r") || fail "age backup" || return 1
+  (cd "$VOLD" && scripts/restore.sh "$B/plain-old" --verify-only) || fail "plain --verify-only" || return 1
+  (cd "$VOLD" && scripts/restore.sh "$B/age-old" --verify-only --identity "$PRIV/age-identity") || fail "age --verify-only" || return 1
+  [[ $(stat -c %a "$B/plain-old") == 700 && $(stat -c %a "$B/age-old") == 700 ]] || fail "backup directories are not 0700" || return 1
   systemctl --user is-active --quiet woowtechbot.service || fail "bot not running again after the backups" || return 1
   DETAIL="plain and age backups made and verified (0700)"
 }
 
 s_upgrade() {
   local old
-  old=$(image_id localhost/woowtechbot-podman:0.1.7-1)
+  old=$(image_id localhost/woowtechbot-podman:0.1.8-1)
   UPG_EPOCH=$(date +%s)
   UPG_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service 2>/dev/null)
-  (cd "$V018" && scripts/install.sh) || return 1
+  (cd "$VNEW" && scripts/install.sh) || return 1
   UPG_MAINPID_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service 2>/dev/null)
   UPG_CID=$(podman inspect --format '{{.Id}}' woowtechbot 2>/dev/null)
-  [[ -n $(image_id localhost/woowtechbot-podman:0.1.8-1) ]] || fail "no 0.1.8-1 image" || return 1
-  [[ $(image_id localhost/woowtechbot-podman:0.1.7-1) == "$old" ]] || fail "0.1.7-1 image was not kept" || return 1
-  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1" || return 1
-  [[ $(podman image inspect --format '{{index .Config.Labels "io.woowtech.base-image"}}' localhost/woowtechbot-podman:0.1.8-1) == "$CONFIG_ID" ]] \
-    || fail "0.1.8-1 is not built on the candidate" || return 1
-  DETAIL="upgraded to 0.1.8-1 on $CONFIG_ID; 0.1.7-1 image kept"
+  [[ -n $(image_id localhost/woowtechbot-podman:0.1.9-1) ]] || fail "no 0.1.9-1 image" || return 1
+  [[ $(image_id localhost/woowtechbot-podman:0.1.8-1) == "$old" ]] || fail "0.1.8-1 image was not kept" || return 1
+  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.9-1)" ]] || fail "running image is not 0.1.9-1" || return 1
+  [[ $(podman image inspect --format '{{index .Config.Labels "io.woowtech.base-image"}}' localhost/woowtechbot-podman:0.1.9-1) == "$NEW_BASE" ]] \
+    || fail "0.1.9-1 is not built on the 0.1.9-labelled candidate" || return 1
+  DETAIL="upgraded to 0.1.9-1 on $NEW_BASE (candidate $CONFIG_ID relabelled 0.1.9); 0.1.8-1 image kept"
 }
 
-s_smoke_018() { smoke "$V018"; }
+s_smoke_new() { smoke "$VNEW"; }
 
-s_checks_018() {
+s_checks_new() {
   local v repo title phone edition
-  get_health_version "$V018"
+  get_health_version "$VNEW"
   v=$HV
   [[ $v == 0.1.219 ]] || fail "/api/health version '$v' ($HV_SRC), want 0.1.219" || return 1
   repo=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository",""))')
   [[ $repo == "$PODMAN_REPO_WEB" ]] || fail "/api/brand repository '$repo'" || return 1
   edition=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("editionVersion",""))')
-  [[ $edition == 0.1.8-1 ]] || fail "/api/brand editionVersion '$edition', want 0.1.8-1" || return 1
+  [[ $edition == 0.1.9-1 ]] || fail "/api/brand editionVersion '$edition', want 0.1.9-1" || return 1
   # The account page title (settings.scope.account); upstream's own account service strings keep MausBot.
   title=$(podman exec woowtechbot sh -c 'grep -rhoF -e "\"settings.scope.account\":\"你的 {app} 帳號\"" -e "\"settings.scope.account\":\"你的 woowtechbot 帳號\"" -e "\"settings.scope.account\":\"你的 MausBot 帳號\"" /app/dist' | sort -u)
   say "zh-TW account title: $title"
@@ -422,17 +466,17 @@ s_checks_018() {
   grep -qF 'Scan a code with the MausBot phone app' <<<"$phone" || fail "en phone card does not name the MausBot phone app" || return 1
   grep -qF '用 MausBot 手機 App 掃描 QR 碼' <<<"$phone" || fail "zh-TW phone card does not name the MausBot 手機 App" || return 1
   if grep -qiE 'woowtechbot|\{app\}' <<<"$phone"; then fail "phone card names this product or keeps {app}" || return 1; fi
-  about_check "$V018" || return 1
+  about_check "$VNEW" || return 1
   podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
-  data_check "after upgrade" "$V018" || return 1
+  data_check "after upgrade" "$VNEW" || return 1
   DETAIL="core $v ($HV_SRC), $ABOUT_DETAIL, phone card en/zh-TW name MausBot, editionVersion $edition, releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
 }
 
 # HA e94a8a8 (managed MCP startup): with no protected Odoo connection turned on (install defaults leave both Odoo
-# URLs empty), the 0.1.8-1 start logs that startup does not wait for the managed MCP sync, and the first start after
+# URLs empty), the 0.1.9-1 start logs that startup does not wait for the managed MCP sync, and the first start after
 # the upgrade is the one still running well past the old 60 s window: no automatic systemd restart, same container,
 # same main process start time, and no launcher exit in the log.
-s_startup_018() {
+s_startup_new() {
   local want='no protected Odoo connection is turned on; startup does not wait' logs up n1 ts cid started i
   for i in $(seq 1 90); do
     started=$(podman inspect --format '{{.State.StartedAt}}' woowtechbot 2>/dev/null)
@@ -445,7 +489,7 @@ s_startup_018() {
   grep -qF "$want" <<<"$logs" || logs="$logs"$'\n'"$(journalctl --user -u woowtechbot.service --since "@$UPG_EPOCH" --no-pager 2>&1)"
   say "managed MCP lines:"
   grep -F 'managed MCP' <<<"$logs" || say "(none)"
-  grep -qF "$want" <<<"$logs" || fail "0.1.8-1 start did not log '$want'" || return 1
+  grep -qF "$want" <<<"$logs" || fail "0.1.9-1 start did not log '$want'" || return 1
   if grep -qE 'managed MCP: (the server was not ready within|gave up|failed to apply)' <<<"$logs"; then
     fail "start log has a managed MCP timeout or failure" || return 1
   fi
@@ -471,7 +515,7 @@ about_check() {
   local repo=$1 loc out want ok
   ABOUT_DETAIL=''
   EDITION=$(cat "$repo/VERSION")
-  [[ $EDITION == 0.1.8-1 ]] || fail "About check: the checkout is $EDITION, want 0.1.8-1" || return 1
+  [[ $EDITION == 0.1.9-1 ]] || fail "About check: the checkout is $EDITION, want 0.1.9-1" || return 1
   if podman exec woowtechbot sh -c 'grep -rlF "\"0.1.219\"" /app/dist --include=*.js' | head -3 | grep -q .; then
     say "page bundle carries \"0.1.219\""
   else
@@ -508,46 +552,46 @@ else: print("ok " + d["opened_by"] + "; GitHub -> " + links["GitHub"] + ", OpenM
 }
 
 s_derivative() {
-  (cd "$V018" && tests/derivative-file-smokes.sh localhost/woowtechbot-podman:0.1.8-1 "$HA") || return 1
-  DETAIL="HA $HA_COMMIT file generation, delivery and create+rich smokes on 0.1.8-1"
+  (cd "$VNEW" && tests/derivative-file-smokes.sh localhost/woowtechbot-podman:0.1.9-1 "$HA") || return 1
+  DETAIL="HA $HA_COMMIT file generation, delivery and create+rich smokes on 0.1.9-1"
 }
 
-s_backup_018() {
-  (cd "$V018" && scripts/backup.sh --dest "$B/plain-018") || fail "backup" || return 1
-  (cd "$V018" && scripts/restore.sh "$B/plain-018" --verify-only) || fail "--verify-only" || return 1
+s_backup_new() {
+  (cd "$VNEW" && scripts/backup.sh --dest "$B/plain-new") || fail "backup" || return 1
+  (cd "$VNEW" && scripts/restore.sh "$B/plain-new" --verify-only) || fail "--verify-only" || return 1
   # A change after the backup must be gone after the restore; the marker must stay.
   podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
-  (cd "$V018" && scripts/restore.sh "$B/plain-018" --yes) || fail "restore" || return 1
+  (cd "$VNEW" && scripts/restore.sh "$B/plain-new" --yes) || fail "restore" || return 1
   podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the restore" || return 1
   [[ $(http "$BASE/api/health") == 200 ]] || fail "/api/health after the restore" || return 1
   if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-backup file survived the restore" || return 1; fi
-  data_check "after 0.1.8-1 restore" "$V018" || return 1
-  DETAIL="backup, verify-only and full restore on 0.1.8-1; post-backup change rolled back; $DETAIL"
+  data_check "after 0.1.9-1 restore" "$VNEW" || return 1
+  DETAIL="backup, verify-only and full restore on 0.1.9-1; post-backup change rolled back; $DETAIL"
 }
 
 s_rollback() {
   podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
-  (cd "$V017" && scripts/install.sh) || fail "install.sh of 0.1.7-1" || return 1
-  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.7-1)" ]] || fail "running image is not 0.1.7-1 after the rollback" || return 1
-  if (cd "$V017" && scripts/restore.sh "$B/plain-018" --verify-only) >"$OUT/logs/rollback-refusal.txt" 2>&1; then
-    fail "0.1.7-1 accepted a 0.1.8-1 backup" || return 1
+  (cd "$VOLD" && scripts/install.sh) || fail "install.sh of 0.1.8-1" || return 1
+  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1 after the rollback" || return 1
+  if (cd "$VOLD" && scripts/restore.sh "$B/plain-new" --verify-only) >"$OUT/logs/rollback-refusal.txt" 2>&1; then
+    fail "0.1.8-1 accepted a 0.1.9-1 backup" || return 1
   fi
-  grep -q 'backup uses' "$OUT/logs/rollback-refusal.txt" || fail "refusal of the 0.1.8-1 backup had another reason" || return 1
-  (cd "$V017" && scripts/restore.sh "$B/age-017" --identity "$PRIV/age-identity" --yes) || fail "restore of the pre-upgrade age backup" || return 1
+  grep -q 'backup uses' "$OUT/logs/rollback-refusal.txt" || fail "refusal of the 0.1.9-1 backup had another reason" || return 1
+  (cd "$VOLD" && scripts/restore.sh "$B/age-old" --identity "$PRIV/age-identity" --yes) || fail "restore of the pre-upgrade age backup" || return 1
   podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the rollback restore" || return 1
-  get_health_version "$V017"
-  [[ -n $HV && $HV == "$VERSION_017" ]] || fail "core after rollback is '$HV' ($HV_SRC), want $VERSION_017" || return 1
+  get_health_version "$VOLD"
+  [[ -n $HV && $HV == "$VERSION_OLD" ]] || fail "core after rollback is '$HV' ($HV_SRC), want $VERSION_OLD" || return 1
   if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-upgrade file survived the rollback restore" || return 1; fi
-  data_check "after rollback" "$V017" || return 1
-  DETAIL="0.1.7-1 reinstalled, 0.1.8-1 backup refused, pre-upgrade age backup restored, core $VERSION_017; $DETAIL"
+  data_check "after rollback" "$VOLD" || return 1
+  DETAIL="0.1.8-1 reinstalled, 0.1.9-1 backup refused, pre-upgrade age backup restored, core $VERSION_OLD; $DETAIL"
 }
 
-s_smoke_rollback() { smoke "$V017"; }
+s_smoke_rollback() { smoke "$VOLD"; }
 
 s_uninstall() {
   local before after
   before=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
-  (cd "$V017" && scripts/uninstall.sh --purge --yes) || return 1
+  (cd "$VOLD" && scripts/uninstall.sh --purge --yes) || return 1
   after=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
   ! podman volume exists woowtechbot-data || fail "data volume still there" || return 1
   ! podman container exists woowtechbot || fail "container still there" || return 1
@@ -648,13 +692,13 @@ s_mcp_on() {
   ip=$(resolve_in_container "$FAKE_HOST")
   [[ $ip == "$WTB_FAKE_ODOO_IP" ]] || fail "$FAKE_HOST resolves to '${ip:-nothing}' in the container, not the fake endpoint; connection not turned on" || return 1
   [[ $(mcp_entry) == '{}' ]] || fail "managed entry already there before the connection: $(mcp_entry)" || return 1
-  printf '%s' "$FAKE_URL" | (cd "$V018" && scripts/secret.sh set woow-prod-odoo-mcp-url) || fail "secret.sh set" || return 1
+  printf '%s' "$FAKE_URL" | (cd "$VNEW" && scripts/secret.sh set woow-prod-odoo-mcp-url) || fail "secret.sh set" || return 1
   RS_EPOCH=$(date +%s)
-  (cd "$V018" && scripts/install.sh) || fail "install.sh with the connection on" || return 1
+  (cd "$VNEW" && scripts/install.sh) || fail "install.sh with the connection on" || return 1
   wait_healthy 300 || fail "not healthy after install.sh" || return 1
   ip=$(resolve_in_container "$FAKE_HOST")
   if [[ $ip != "$WTB_FAKE_ODOO_IP" ]]; then
-    (cd "$V018" && scripts/secret.sh clear woow-prod-odoo-mcp-url && scripts/install.sh) >/dev/null 2>&1
+    (cd "$VNEW" && scripts/secret.sh clear woow-prod-odoo-mcp-url && scripts/install.sh) >/dev/null 2>&1
     fail "after install.sh $FAKE_HOST resolves to '${ip:-nothing}'; connection turned off again" || return 1
   fi
   wait_log "managed MCP: added $MANAGED_NAME" 240 || fail "no 'managed MCP: added $MANAGED_NAME' line" || return 1
@@ -713,9 +757,9 @@ s_mcp_owner_off() {
 # it (restart loop); 0.1.9 only warns, keeps it and keeps running. Ends with the connection off and no entry.
 s_mcp_cleanup_no_conn() {
   local code entry
-  (cd "$V018" && scripts/secret.sh clear woow-prod-odoo-mcp-url) || fail "secret.sh clear" || return 1
+  (cd "$VNEW" && scripts/secret.sh clear woow-prod-odoo-mcp-url) || fail "secret.sh clear" || return 1
   RS_EPOCH=$(date +%s)
-  (cd "$V018" && scripts/install.sh) || fail "install.sh with the connection off" || return 1
+  (cd "$VNEW" && scripts/install.sh) || fail "install.sh with the connection off" || return 1
   wait_healthy 300 || fail "not healthy after install.sh" || return 1
   RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
   RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
@@ -737,28 +781,92 @@ s_mcp_cleanup_no_conn() {
   DETAIL="connection off: $first; foreign same-name server -> warning 'keeps running, keeps that entry', start kept ${START_UP}s, no restart, entry untouched (test entry removed after); fake endpoint saw $(fake_hits) connection(s) in all"
 }
 
+# ---- 0.1.9 (every setting optional): feature status file, start with every setting empty --------------------------
+FEATURE_STATUS=/data/.woowtechbot-feature-status.json
+ENV_FILE=$HOME/.config/woowtechbot/woowtechbot.env
+# feature_status: "schema source features..." of the status file, or an error line.
+feature_status() {
+  podman exec woowtechbot cat "$FEATURE_STATUS" 2>/dev/null | python3 -I -c 'import json,sys
+try: d = json.load(sys.stdin)
+except Exception as e: print("unreadable " + type(e).__name__); sys.exit(1)
+f = d.get("features")
+if not isinstance(f, list): print("no features list"); sys.exit(1)
+print(d.get("schema"), d.get("source"), " ".join(sorted("%s:%s:%s" % (x.get("name"), x.get("enabled"), x.get("reason")) for x in f)) or "(none)")'
+}
+
+# After the upgrade: the 0.1.9 entry wrote the status file (it did not exist under 0.1.8-1).
+s_feature_status_new() {
+  local st
+  podman exec woowtechbot test -f "$FEATURE_STATUS" || fail "$FEATURE_STATUS missing after the upgrade" || return 1
+  say "$(podman exec woowtechbot stat -c '%U:%G %a %s bytes' "$FEATURE_STATUS")"
+  st=$(feature_status) || fail "status file: $st" || return 1
+  say "status: $st"
+  [[ ${st%% *} == woowtechbot-feature-status-v1 ]] || fail "status schema '${st%% *}', want woowtechbot-feature-status-v1" || return 1
+  [[ $(cut -d' ' -f2 <<<"$st") == podman-entry ]] || fail "status source '$(cut -d' ' -f2 <<<"$st")', want podman-entry" || return 1
+  if podman exec woowtechbot grep -qiE 'https?://|password|token|secret' "$FEATURE_STATUS"; then fail "status file carries a value" || return 1; fi
+  DETAIL="$FEATURE_STATUS present after the upgrade: schema $(cut -d' ' -f1 <<<"$st"), source $(cut -d' ' -f2 <<<"$st"), features $(cut -d' ' -f3- <<<"$st"); no values"
+}
+
+# Every setting in the upgraded env file emptied (KEY=), install.sh of 0.1.9-1, and the bot still starts and stays up.
+# The env file is put back afterwards for the rollback to 0.1.8-1 (which still needs its settings).
+s_empty_settings_new() {
+  local rc=0 n st
+  cp -p "$ENV_FILE" "$PRIV/env-before-empty" || return 1
+  sed -E 's/^([A-Z][A-Z0-9_]*)=.*/\1=/' "$PRIV/env-before-empty" >"$ENV_FILE" || return 1
+  n=$(grep -cE '^[A-Z][A-Z0-9_]*=$' "$ENV_FILE")
+  ! grep -qE '^[A-Z][A-Z0-9_]*=.+' "$ENV_FILE" || fail "env file still has a value" || rc=1
+  say "env file: $n settings, all empty"
+  if ((rc == 0)); then
+    RS_EPOCH=$(date +%s)
+    (cd "$VNEW" && timeout 3600 scripts/install.sh) || fail "install.sh of 0.1.9-1 with every setting empty" || rc=1
+  fi
+  if ((rc == 0)); then
+    set_base
+    wait_healthy 300 || fail "not healthy 300 s after install.sh with every setting empty" || rc=1
+  fi
+  if ((rc == 0)); then
+    RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+    RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
+    RS_CID=$(podman inspect --format '{{.Id}}' woowtechbot)
+    [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.9-1)" ]] || fail "running image is not 0.1.9-1" || rc=1
+    start_kept || rc=1
+    st=$(feature_status) || fail "status file after the empty start: $st" || rc=1
+    say "status: $st"
+    [[ ${st%% *} == woowtechbot-feature-status-v1 ]] || fail "status schema '${st%% *}' after the empty start" || rc=1
+    data_check "after the empty-settings start" "$VNEW" || rc=1
+  fi
+  podman logs woowtechbot 2>&1 | grep -E '^woowtechbot: |未啟用|使用預設值|settings' | tail -20 || :
+  # Put the settings back (the rollback uses them); 0.1.8-1's install.sh recreates the units from them.
+  cp -p "$PRIV/env-before-empty" "$ENV_FILE" && rm -f "$PRIV/env-before-empty"
+  set_base
+  ((rc == 0)) || return 1
+  DETAIL="$n settings all empty -> install.sh 0.1.9-1 exit 0, healthy, start kept ${START_UP}s (NRestarts $RS_NRESTARTS), status $st; $DETAIL; env file put back"
+}
+
 # ---- run --------------------------------------------------------------------------------------
 write_result running
 step preflight 1 s_preflight
 step clone 1 s_clone
 step ha-load 1 s_ha_load
-step pins-0.1.8-1 1 s_pins
+step pins-0.1.9-1 1 s_pins
 step pins-unit-tests 0 s_pins_tests
-step install-0.1.7-1 1 s_install_017
-step smoke-0.1.7-1 0 s_smoke_017
+step install-0.1.8-1 1 s_install_old
+step smoke-0.1.8-1 0 s_smoke_old
 step marker 0 s_marker
-step backup-0.1.7-1 1 s_backup_017
-step upgrade-0.1.8-1 1 s_upgrade
-step smoke-0.1.8-1 0 s_smoke_018
-step checks-0.1.8-1 0 s_checks_018
-step startup-0.1.8-1 0 s_startup_018
+step backup-0.1.8-1 1 s_backup_old
+step upgrade-0.1.9-1 1 s_upgrade
+step smoke-0.1.9-1 0 s_smoke_new
+step checks-0.1.9-1 0 s_checks_new
+step startup-0.1.9-1 0 s_startup_new
+step feature-status-0.1.9-1 0 s_feature_status_new
 step derivative-file-smokes 0 s_derivative
-step backup-restore-0.1.8-1 0 s_backup_018
+step backup-restore-0.1.9-1 0 s_backup_new
 step mcp-on-pending-file 0 s_mcp_on
 step mcp-pending-finish 0 s_mcp_pending_finish
 step mcp-owner-off-kept 0 s_mcp_owner_off
 step mcp-cleanup-no-connection 0 s_mcp_cleanup_no_conn
-step rollback-0.1.7-1 0 s_rollback
+step empty-settings-0.1.9-1 0 s_empty_settings_new
+step rollback-0.1.8-1 0 s_rollback
 step smoke-after-rollback 0 s_smoke_rollback
 step uninstall-purge 0 s_uninstall
 write_result "done"
