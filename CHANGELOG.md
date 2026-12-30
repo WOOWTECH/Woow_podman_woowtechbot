@@ -3,7 +3,25 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
-## 0.1.11-1
+## 0.1.12-1
+
+基底改為 HA 外掛 0.1.12 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.12`，42 層；manifest、config、HA commit 與映像發布 run 記在 `config/ha-base.json`）。`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.12` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.12 的鎖檔逐位元組相同（共用核心 port `9cac8831`：LINE 補丁 0039 第 6 版＋LINE 安全修正補丁 0049）。核心仍是 OpenMausBot 0.1.219，資料格式不變。0.1.10-1 與 0.1.11-1 都沒有單獨發布，它們的內容（見下面兩段）併在這一版；從 0.1.8-1 更新時一次帶進：
+
+- 0.1.9 的「所有設定都是選填」：設定沒填、只填一半或格式不對時只停用那一項，其他照常啟動（見 0.1.10-1 段最後一項）。
+- 0.1.10 的 **LINE 頻道**（共用補丁 0039）：機器人可以直接回答 LINE 官方帳號的客人（見 0.1.10-1 段）。
+- 0.1.11 的 LINE 修正（補丁 0039 第 6 版）：回答途中封鎖或中斷不再計數與推播、推播額度照連線者時區計算、卡片調整、「透過 LINE 傳送」標示、Webhook 交還更謹慎（見 0.1.11-1 段）。
+- **LINE 頻道的安全修正**（HA 0.1.12，共用補丁 0049；已連線的 LINE 帳號不用重新設定，有連接 LINE 的請更新）：
+  - **重要修正**：0.1.10 與 0.1.11 裡，客人的訊息如果讓機器人想做需要你核准的事（寫檔、上網搜尋，或機器人想問你問題），那段對話會停在等你按的卡上，一直占著機器人「同時對話」的名額，幾則這樣的訊息就能讓其他客人全部收到「訊息較多」。現在 LINE 對話裡這類要求一律當場自動拒絕，機器人改用文字回答，同一段對話會接著聊下去。
+  - 因此機器人**不會替 LINE 的客人上網搜尋，也不會讀寫檔案**；卡片與說明照實修改（原本寫「可能會搜尋網路」）。你自己在客人的對話裡輸入時，機器人的核准要求同樣會被拒絕。
+  - 客人封鎖官方帳號再加回，不會重置「每分鐘 10 則」的限制，也不會同時跑兩個回答；訊息傳太快的客人，「訊息較多」的提醒每分鐘最多一則。
+  - 寫入硬碟失敗時會自動重試：中斷連線後，頻道不會在重啟後自己回來；設定也不會在重啟後變回舊的。
+  - Webhook 入口更嚴：簽章形狀不對或宣告過大的內容，還沒讀就拒絕；讀取超過 10 秒就斷開。
+  - 「設定 → 活動」會記下誰改了每月推播上限、誰改了客人看到的提示文字（不記文字內容）。
+  - 卡片小修正：「還回去」時 LINE 已指向別處而沒有更動會明說；不再把這台自己以前的 Webhook 網址當成可以「還回去」的對象（**用 0.1.10／0.1.11 從另一台 woowtechbot 改接過來的帳號，更新後不再出現「還回去」按鈕，要改回去請到 LINE 後台手動改 Webhook**）；儲存失敗的訊息在重新編輯或存成功後消失；更新前就存在的 LINE 訊息也標示「透過 LINE 傳送」；「還回去」與「改由這個機器人接」幾乎同時按下時依序處理。
+  - 降回 0.1.8-1 時（用升級前的備份還原），LINE 頻道與上面的修正都會消失。
+- `tests/smoke.sh` 與 CI 的 `base-image` 工作照舊檢查 LINE 入口、LINE 卡片與 `chat.viaLine` 標示（HA 0.1.12 ≥ 0.1.11，會實際執行）。
+
+## 0.1.11-1（沒有單獨發布，內容併入 0.1.12-1）
 
 基底改為 HA 外掛 0.1.11 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.11`，42 層；manifest、config、HA commit 與映像發布 run 記在 `config/ha-base.json`）。`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.11` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.11 的鎖檔逐位元組相同（共用核心 port `ce86da96`，LINE 補丁 0039 第 6 版）。核心仍是 OpenMausBot 0.1.219，資料格式不變。如果 0.1.10-1 沒有單獨發布，它的內容（0.1.9 的選填設定、0.1.10 的 LINE 頻道，見下一段）併在這一版。
 
@@ -17,7 +35,7 @@ the revision of this repo's packaging on it.
   - 降回 0.1.10-1 時，LINE 連線設定讀得回來，但推播的時區與計數會回到 0.1.10 的算法。
 - `tests/smoke.sh` 與 CI 的 `base-image` 工作在 HA 映像 ≥ 0.1.11 時，多檢查網頁帶有「透過 LINE 傳送」的訊息標示（`chat.viaLine`）。
 
-## 0.1.10-1
+## 0.1.10-1（沒有單獨發布，內容併入 0.1.12-1）
 
 基底改為 HA 外掛 0.1.10 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.10`，manifest `sha256:6ce1823b…`，config `sha256:92bddfdf…`，42 層，HA commit `30dccce2`，映像發布 run 52531648911）。安裝時依發布紀錄核對全部 42 層；`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.10` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.10 的鎖檔逐位元組相同。核心仍是 OpenMausBot 0.1.219，資料格式不變。0.1.9-1 沒有單獨發布，它的內容併在這一版。
 
