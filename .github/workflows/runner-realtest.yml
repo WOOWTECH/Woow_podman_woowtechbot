@@ -30,7 +30,7 @@ jobs:
       WTB_I_AM_TEST_VM: "1"
       WTB_OUT: /home/runner/vm-test-out
       WTB_MAIN_REF: 9b21e7e55e12e72da401964e6b048342f1144fc9
-      WTB_TRIAL_REF: 7418f05de4ba0afdde12b858cd69164eb3eb3dee
+      WTB_TRIAL_REF: 8e9e596e831d3ccc6e15eb613e59f2241be7bbbb
     steps:
       - uses: actions/checkout@v4
         with:

@@ -10,7 +10,7 @@
 # user. Never run it on a real host: it installs, upgrades, restores and finally purges the woowtechbot Podman install.
 #
 # Inputs (environment; defaults in brackets):
-#   WTB_TRIAL_REF    Podman commit to upgrade to (the trim)       [7418f05de4ba0afdde12b858cd69164eb3eb3dee]
+#   WTB_TRIAL_REF    Podman commit to upgrade to (the trim)       [8e9e596e831d3ccc6e15eb613e59f2241be7bbbb]
 #   WTB_MAIN_REF     Podman commit to install first (0.1.12-1)    [9b21e7e55e12e72da401964e6b048342f1144fc9]
 #   WTB_REPO_URL     [https://github.com/WOOWTECH/Woow_podman_woowtechbot.git]
 #   WTB_HA_REPO_URL  [https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git]
@@ -56,7 +56,7 @@ export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTI
 
 # ---- bookkeeping ------------------------------------------------------------------------------
 NEW_BASE='' UPG_EPOCH='' UPG_NRESTARTS='' UPG_MAINPID_TS='' UPG_CID=''
-CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-7418f05de4ba0afdde12b858cd69164eb3eb3dee}
+CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-8e9e596e831d3ccc6e15eb613e59f2241be7bbbb}
 MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_OLD='' ABOUT_DETAIL=''
 DETAIL='' STOPPED=''
 n=0
@@ -387,7 +387,9 @@ start_kept() {
 # wait_log TEXT SECONDS: TEXT appears in the current container's log.
 wait_log() {
   local i
-  for i in $(seq 1 "$2"); do podman logs woowtechbot 2>&1 | grep -qF "$1" && return 0; sleep 1; done
+  # grep without -q reads the whole log: with pipefail, grep -q stopping at an early line makes podman logs die of
+  # SIGPIPE and the pipeline fail (run 52678834058 missed the first-lines "removed in 0.1.14-1" message that way).
+  for i in $(seq 1 "$2"); do podman logs woowtechbot 2>&1 | grep -F "$1" >/dev/null && return 0; sleep 1; done
   return 1
 }
 
@@ -651,7 +653,7 @@ s_old_keys_ignored() {
   logs=$OUT/logs/trim-container.txt
   podman logs woowtechbot >"$logs" 2>&1
   grep -F '0.1.14-1' "$logs"
-  for k in "${OLD_ENV_KEYS[@]}"; do grep -F '0.1.14-1' "$logs" | grep -qF "$k" || miss="$miss $k"; done
+  for k in "${OLD_ENV_KEYS[@]}"; do grep -F '0.1.14-1' "$logs" | grep -F "$k" >/dev/null || miss="$miss $k"; done
   [[ -z $miss ]] || fail "the removed-settings line does not name:$miss" || return 1
   leak_check "container log" "$logs" || return 1
   inside=$(app_inside)
@@ -677,7 +679,7 @@ print("; ".join(bad))' "$inside" 2>&1)
   podman exec woowtechbot cat /data/options.json >"$PRIV/options.json" 2>/dev/null
   leak_check "options.json" "$PRIV/options.json" || return 1
   rm -f "$PRIV/options.json"
-  if podman inspect woowtechbot | grep -qE '"woowtechbot-(signin|apporo|woow-prod|android)'; then fail "container still references an old secret" || return 1; fi
+  if podman inspect woowtechbot | grep -E '"woowtechbot-(signin|apporo|woow-prod|android)' >/dev/null; then fail "container still references an old secret" || return 1; fi
   st=$(feature_status) || fail "status file: $st" || return 1
   say "status: $st"
   if grep -qE "(^| )($REMOVED_FEATURES):" <<<"$st"; then fail "status still lists a removed feature" || return 1; fi
