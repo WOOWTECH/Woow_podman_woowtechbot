@@ -623,7 +623,10 @@ s_backup_old() {
 s_upgrade() {
   local rc k miss=''
   UPG_EPOCH=$(date +%s)
-  (cd "$VNEW" && scripts/install.sh) >"$OUT/logs/trim-install.txt" 2>&1
+  # The draft keeps VERSION 0.1.12-1 (the pins wait for HA 0.1.14), so the image tag is the same as the installed
+  # one and a plain install.sh keeps the old image (run 52677296474). --rebuild stands in for the real 0.1.14-1
+  # tag, which install.sh builds because it does not exist yet.
+  (cd "$VNEW" && scripts/install.sh --rebuild) >"$OUT/logs/trim-install.txt" 2>&1
   rc=$?
   cat "$OUT/logs/trim-install.txt"
   ((rc == 0)) || fail "install.sh of the trim exit $rc" || return 1
