@@ -1,6 +1,7 @@
 name: backup round trip
 # The cold backup and restore code against real rootless podman and real age, with synthetic data in a throwaway volume,
-# and the sign-in mail settings against a real secret store of their own.
+# and the Cockpit page's first administrator email helper under the real install lock (its sign-in mail relay part,
+# and with it its podman secret, went in 0.1.14-1).
 # ubuntu-24.04 has the same podman as the hosts this package targets (4.9.3).
 on:
   push:
@@ -38,7 +39,7 @@ jobs:
           age --version
       - name: Back up, encrypt, restore and compare
         run: tests/backup-restore.sh
-      - name: Save the sign-in mail settings
+      - name: Save the first administrator email (Cockpit page helper)
         env:
           WTB_TEST_REAL_PODMAN: "1"
         run: |

@@ -25,13 +25,11 @@ Label=io.woowtech.app=woowtechbot
 PublishPort=@@WTB_PUBLISH@@:8080
 @@WTB_PUBLISH_PUBLISHED@@
 Volume=woowtechbot-data.volume:/data
-# The add-on options (with credentials) live here, never in the data volume or its backups.
+# The add-on options live here, never in the data volume or its backups.
 Tmpfs=/run/woowtechbot:rw,mode=0700,size=1m
 # Chromium (the bots' browser) needs a real /dev/shm; the PaaS chart gives it 512 MiB as well.
 PodmanArgs=--shm-size=512m
 EnvironmentFile=%h/.config/woowtechbot/woowtechbot.env
-# Optional credentials, root-only inside the container (the bots run as the image's maus user).
-@@WTB_SECRET_LINES@@
 Exec=node /opt/woowtechbot-podman/entry.cjs
 PidsLimit=@@WOOW_WTB_PIDS_LIMIT@@
 # Quadlet 4.9.3 has no Memory=/Cpus= keys. memory-swap equal to memory: no swap for the bots.

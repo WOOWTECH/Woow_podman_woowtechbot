@@ -46,16 +46,14 @@ ENV = '.config/woowtechbot/woowtechbot.env'
 # home-relative env file -> the repo file a fresh install starts from
 ENV_FILES = {ENV: 'config/woowtechbot.env.example'}
 # one apply per entry: (field values to set, {home-relative env file: {KEY: expected text}}, confirm keys)
-INSTALL_CASE = ({'public_url': 'https://bot.example.com', 'llm_gw_enabled': True,
-                 'llm_gw_upstream': 'https://models.example.com/v1'},
-                {ENV: {'WTB_PUBLIC_URL': 'https://bot.example.com', 'WTB_LLM_GW_ENABLED': 'true',
-                       'WTB_LLM_GW_UPSTREAM': 'https://models.example.com/v1'}}, ['public_url'])
-RUNTIME_CASE = ({'server_name': 'WOOWTECH 辦公室', 'turns_max_running': 'auto', 'timezone': 'UTC',
-                 'llm_gw_max_tokens': 64000},
-                {ENV: {'WTB_SERVER_NAME': 'WOOWTECH 辦公室', 'WTB_TURNS_MAX_RUNNING': 'auto', 'TZ': 'UTC',
-                       'WTB_LLM_GW_MAX_TOKENS': '64000'}}, [])
-# FAKE_SECRET (below) fits this credential's pattern: printable ASCII, no blanks.
-SECRET_CASE = ('signin_access_client_secret', 'woowtechbot-signin-access-client-secret')
+INSTALL_CASE = ({'public_url': 'https://bot.example.com', 'published_url': 'https://bot-apps.example.net'},
+                {ENV: {'WTB_PUBLIC_URL': 'https://bot.example.com', 'WTB_PUBLISHED_URL': 'https://bot-apps.example.net'}},
+                ['public_url'])
+RUNTIME_CASE = ({'server_name': 'WOOWTECH 辦公室', 'turns_max_running': 'auto', 'timezone': 'UTC'},
+                {ENV: {'WTB_SERVER_NAME': 'WOOWTECH 辦公室', 'WTB_TURNS_MAX_RUNNING': 'auto', 'TZ': 'UTC'}}, [])
+# No podman secret field since 0.1.14-1 (the credentials went with the sign-in mail relay, Odoo MCP and Android push
+# settings); the secret test is skipped.
+SECRET_CASE = None
 # The package-relative installer argv the background run executes for INSTALL_CASE (after the engine's own handling).
 # --restart: a credential replaced in a podman secret changes no unit and no env line.
 INSTALL_ARGV = ['scripts/install.sh', '--restart']

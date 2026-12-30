@@ -23,8 +23,13 @@ WTB_BASE_IMAGE=sha256:500733ded6faf345ec9a7278990ff97aef4d9c89184db6e51da467e3b7
 # the local image: one tag per repo VERSION, so an upgrade keeps the previous image for rollback
 WTB_VERSION=$(cat "$REPO/VERSION")
 WTB_IMAGE=localhost/woowtechbot-podman:$WTB_VERSION
-# The optional credentials (podman secrets) and where the container reads them (root only).
-WTB_SECRETS=(woowtechbot-signin-relay-token woowtechbot-signin-access-client-secret
+# Credentials of settings removed in 0.1.14-1 (the trim to seven settings): the sign-in mail relay
+# token and its Cloudflare Access secret, the two Odoo MCP private URLs and the Android push
+# credential. The container no longer mounts or reads them. They stay known so that a host's leftover
+# secrets can be listed and cleared (scripts/secret.sh), a backup made by an older version still
+# verifies and restores (scripts/backup-lib.sh keeps them as they are), and uninstall --purge removes
+# them. Nothing deletes them on its own.
+WTB_RETIRED_SECRETS=(woowtechbot-signin-relay-token woowtechbot-signin-access-client-secret
   woowtechbot-apporo-odoo-mcp-url woowtechbot-woow-prod-odoo-mcp-url
   woowtechbot-android-push-credential)
 # Optional Cloudflare Tunnel connectors (quadlet/optional/<name>.container), each installed only when

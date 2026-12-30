@@ -6,8 +6,8 @@
 # HA add-on repository at the release commit in config/ha-base.json: its scripts/file-generation-smoke.py
 # and scripts/file-delivery-smoke.mjs are the same smokes the HA image passed before it was published.
 # Only a disposable container is used: no network, no host port, no credentials and a fresh volume,
-# started with the package's own entry point, the example settings and the Odoo MCP fixture settings
-# of the HA verification. The model is the smoke's scripted loopback stand-in. Never point this at
+# started with the package's own entry point and the example settings (the Odoo MCP fixture settings of
+# older HA verifications went with the Odoo MCP settings in 0.1.14-1). The model is the smoke's scripted loopback stand-in. Never point this at
 # an installed bot. For a trial of an unpublished HA build, set WTB_TRIAL_BASE (its local config ID)
 # and WTB_TRIAL_HA_COMMIT (the HA commit it was built from) instead.
 # shellcheck source-path=SCRIPTDIR
@@ -43,35 +43,16 @@ cleanup() {
   if ((status != 0)); then podman logs --tail 80 "$name" >&2 2>&1 || :; fi
   podman rm -f "$name" >/dev/null 2>&1 || :
   podman volume rm -f "$name" >/dev/null 2>&1 || :
-  rm -rf -- "$secrets"
 }
-secrets=$(mktemp -d)
 trap cleanup EXIT
 # A fresh, empty volume of its own stands in for woowtechbot-data; it is removed again on exit.
 podman volume create "$name" >/dev/null
-# The HA image verification starts the add-on with fixture URLs for the two allow-listed Odoo MCP
-# servers (unreachable here: there is no network). Give the Podman entry point the same settings the
-# Podman way, as root-only secret files. The hosts are read from the module inside the image, so no
-# host name is repeated here.
-podman run --rm --network none --entrypoint node "$image" -e '
-const { DEFINITIONS } = require("/opt/omb-addon/odoo-mcp-settings.cjs");
-for (const [i, d] of DEFINITIONS.entries())
-  console.log(`woowtechbot-${d.option.replaceAll("_", "-")} https://${d.host}/private_fixture_${"ab"[i]}/mcp`);
-' | while read -r secret url; do
-  [[ $secret =~ ^woowtechbot-[a-z-]+-odoo-mcp-url$ ]] || { echo "unexpected secret name $secret" >&2; exit 1; }
-  (umask 077; printf '%s' "$url" >"$secrets/$secret")
-done
-fixtures=("$secrets"/woowtechbot-*)
-[[ ${#fixtures[@]} == 2 && -f ${fixtures[0]} && -f ${fixtures[1]} ]] \
-  || { echo 'expected two Odoo MCP fixture settings' >&2; exit 1; }
-mounts=()
-for f in "${fixtures[@]}"; do mounts+=(--mount "type=bind,src=$f,dst=/run/secrets/${f##*/},ro"); done
 # Start the image the way the Quadlet unit does: entry.cjs checks the example settings, writes the
 # options to the tmpfs and runs the add-on's own supervisor, which starts the server on 8799.
 podman run -d --name "$name" --network none \
   --pids-limit 4096 --cpus 2 --memory 4g --memory-swap 4g --shm-size 512m \
   --volume "$name:/data" --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
-  --env-file "$REPO/config/woowtechbot.env.example" "${mounts[@]}" -e OMB_CONTROL_PLANE_URL= \
+  --env-file "$REPO/config/woowtechbot.env.example" -e OMB_CONTROL_PLANE_URL= \
   -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 "$image" >/dev/null
 podman exec "$name" node -e "(async()=>{for(let i=0;i<480;i++){try{if((await fetch('http://127.0.0.1:8799/api/health')).ok)return;}catch{} await new Promise(r=>setTimeout(r,250));}process.exit(1)})()" \
   || { podman logs --tail 60 "$name" >&2 || :; echo 'server did not become healthy' >&2; exit 1; }

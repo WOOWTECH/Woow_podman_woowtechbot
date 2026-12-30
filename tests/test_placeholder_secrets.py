@@ -9,9 +9,12 @@ that as not set (wtb_secret_present). Here:
   backup    scripts/backup-lib.sh (wtb_capture, wtb_export_secrets) leaves placeholders out of an encrypted backup,
             keeps every real secret byte for byte, and stops instead of skipping a secret podman cannot be asked about
   restore   wtb_restore_secret_set never turns anything into a placeholder look-alike: only real values come back
-  status    scripts/cockpit-page.sh status says whether the sign-in mail helper on the host is the repo's copy
+  status    scripts/cockpit-page.sh status says whether the first administrator email helper (named mail-settings
+            from when it also held the sign-in mail relay) on the host is the repo's copy
 
-The Cockpit page's own sign-in mail helper (cockpit/mail-settings.py) is tested in tests/test_cockpit_mail.py.
+From 0.1.14-1 the bot's own secrets here are those of removed settings (scripts/common.sh WTB_RETIRED_SECRETS): the
+container no longer reads them, but a host may still have them and older backups carry them, so the backup keeps
+them as they are. The Cockpit page's helper (cockpit/mail-settings.py) is tested in tests/test_cockpit_mail.py.
 
 podman and age are test doubles (python scripts on PATH), like in tests/test_settings_woowtechbot.py: no container,
 no volume, no encryption. tests/backup-restore.sh runs the same functions against real podman and age on a host.
@@ -280,7 +283,7 @@ class Restore(Host):
 
 
 class CockpitPageStatus(unittest.TestCase):
-    """scripts/cockpit-page.sh status: the sign-in mail helper is a separate copy on the host."""
+    """scripts/cockpit-page.sh status: the first administrator email helper is a separate copy on the host."""
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix='cockpit-page-status.'))
@@ -300,7 +303,7 @@ class CockpitPageStatus(unittest.TestCase):
         result = subprocess.run(['bash', str(self.root / 'scripts/cockpit-page.sh'), 'status'], capture_output=True,
                                 text=True, timeout=60, env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'})
         self.assertEqual(result.returncode, 0, result.stderr)
-        found = re.findall(r'^登入信元件\s+(.*)$', result.stdout, re.M)
+        found = re.findall(r'^管理員設定元件\s+(.*)$', result.stdout, re.M)
         self.assertEqual(len(found), 1, result.stdout)
         return found[0]
 

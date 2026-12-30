@@ -128,11 +128,8 @@ wtb_build_image() {
 # validators) in a throwaway container without network, before any unit changes.
 wtb_check_settings() {
   local s image=${1:-$WTB_IMAGE}
+  # no podman secret: from 0.1.14-1 no setting of the bot's container is a credential
   local -a args=(--rm --network=none --env-file "$ENV_FILE" --tmpfs "/run/woowtechbot:rw,mode=0700,size=1m")
-  # the same credentials render_args mounts: a placeholder left by the settings page is not one
-  for s in "${WTB_SECRETS[@]}"; do
-    if wtb_secret_present "$s"; then args+=(--secret "$s,type=mount,uid=0,gid=0,mode=0400"); fi
-  done
   # A dry run does not write the --set values to the env file; the check must see them all the same.
   if ((dry)); then
     for s in "${sets[@]}"; do args+=(-e "$s"); done
@@ -368,6 +365,15 @@ fi
 app_env_load
 app_env_overlay "${sets[@]}"
 app_refuse_env_secrets
+# Credentials of the settings removed in 0.1.14-1 are no longer mounted or read; say which are left.
+# They are not deleted here (a backup or a rollback to an older version may still want them).
+retired=()
+for s in "${WTB_RETIRED_SECRETS[@]}"; do
+  if wtb_secret_present "$s"; then retired+=("${s#woowtechbot-}"); fi
+done
+if ((${#retired[@]})); then
+  ql_warn "podman secrets of settings removed in 0.1.14-1 are left on this host and no longer used: ${retired[*]} (scripts/secret.sh clear <name> removes one)"
+fi
 port=$(wtb_knob WOOW_WTB_PORT)
 bind=$(wtb_knob WOOW_WTB_BIND)
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """woowtechbot specifics of the Cockpit settings page (config/settings.json), next to tests/test_app_settings.py.
 
-  manifest   every env key it writes is a setting of config/woowtechbot.env.example, every credential is one of
-             the optional podman secrets of scripts/common.sh (WTB_SECRETS), and nothing else
+  manifest   every env key it writes is a setting of config/woowtechbot.env.example; no setting is a credential
+             (the twelve settings of the 0.1.14-1 trim, five of them podman secrets, are gone from the page)
   entry      a value the page accepts is one the container entry (image/.../entry.cjs, with the add-on test
              doubles of tests/fixtures/addon) accepts too: a runtime setting is applied by a plain restart, and
              a value the entry refuses would stop the bot with exit 78 (RestartPreventExitStatus=78)
   secrets    clearing a credential on the page leaves a placeholder secret (io.woowtech.placeholder=true; the
-             engine never deletes one): render_args, install.sh's settings check and scripts/secret.sh list
-             treat it as unset, so it is never mounted or offered to the app as a credential
+             engine never deletes one): wtb_secret_present and scripts/secret.sh list treat it as unset. From
+             0.1.14-1 the bot's container gets no secret at all, also when an older version left real ones
   install    --restart (the page passes it: a replaced secret changes no unit and no env line) and
              ~/.config/woowtechbot/package-dir, which the Cockpit page uses to find this checkout
 
@@ -35,10 +35,12 @@ FIELDS = {field['key']: field for field in MANIFEST['fields']}
 ENTRY = REPO / 'image/rootfs/opt/woowtechbot-podman/entry.cjs'
 ADDON = REPO / 'tests/fixtures/addon'
 NODE = shutil.which('node')
-# Built from parts so the repo's credential scan (repo-checks.yml) never sees a credential-shaped literal.
-RELAY_TOKEN = 'wtbha1.' + '12345678-1234-1234-1234-123456789abc.' + 'a' * 43
-ODOO_URL = 'https://odoo.example.com/' + 'private_' + 'abc' + '/mcp'
-PUSH_CREDENTIAL = 'A' * 43
+# The settings removed in 0.1.14-1 (the owner's trim of the settings to seven, 2026-12-30).
+REMOVED_KEYS = ('apporo_odoo_mcp_url', 'woow_prod_odoo_mcp_url', 'llm_gw_max_tokens', 'llm_gw_enabled', 'llm_gw_upstream',
+                'signin_relay_url', 'signin_relay_token', 'signin_access_client_id', 'signin_access_client_secret',
+                'android_push_enabled', 'android_push_relay_url', 'android_push_credential')
+REMOVED_ENV = ('WTB_SIGNIN_RELAY_URL', 'WTB_SIGNIN_ACCESS_CLIENT_ID', 'WTB_LLM_GW_MAX_TOKENS', 'WTB_LLM_GW_ENABLED',
+               'WTB_LLM_GW_UPSTREAM', 'WTB_ANDROID_PUSH_ENABLED', 'WTB_ANDROID_PUSH_RELAY_URL')
 
 
 def load_engine():
@@ -76,9 +78,9 @@ CHECK_JS = r"""'use strict';
 const [entryPath, addonDir] = process.argv.slice(2);
 const entry = require(entryPath);
 const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
-process.stdout.write(JSON.stringify(cases.map(({ env, secrets }) => {
+process.stdout.write(JSON.stringify(cases.map(({ env }) => {
   try {
-    const options = entry.buildOptions(env, name => (secrets || {})[name] || '');
+    const options = entry.buildOptions(env);
     entry.turnsMaxRunning(env);
     entry.serverName(env);
     entry.validateWithAddon(options, addonDir);
@@ -99,16 +101,25 @@ class Manifest(unittest.TestCase):
                 self.assertIn(name, example, f'{field["key"]} writes {name}, which the example does not define')
                 self.assertTrue(name.startswith('WTB_') or name == 'TZ', f'{name} is not a container setting')
 
-    def test_every_optional_credential_and_only_those(self):
+    def test_no_setting_is_a_credential(self):
+        self.assertEqual([f['key'] for f in NORMALIZED.values() if f['storage']['kind'] == 'podman_secret'], [])
+        self.assertEqual([f['key'] for f in NORMALIZED.values() if f['type'] == 'password'], [])
+
+    def test_the_settings_removed_in_0_1_14_1_are_gone(self):
+        # the page shows five of the seven kept settings: ingress_origin is the bot's own origin on Podman and the
+        # first administrator email is on the woowtechbot page (Tools > woowtechbot), as before
+        self.assertEqual(sorted(FIELDS), ['public_url', 'published_url', 'server_name', 'timezone', 'turns_max_running'])
+        for key in REMOVED_KEYS:
+            self.assertNotIn(key, FIELDS)
+        example = example_env()
+        for name in REMOVED_ENV:
+            self.assertNotIn(name, example)
         common = (REPO / 'scripts/common.sh').read_text(encoding='utf-8')
-        listed = re.search(r'WTB_SECRETS=\(([^)]*)\)', common).group(1).split()
-        secrets = [f['storage']['name'] for f in NORMALIZED.values() if f['storage']['kind'] == 'podman_secret']
-        self.assertEqual(sorted(secrets), sorted(listed))
-        for field in NORMALIZED.values():
-            if field['type'] == 'password':
-                self.assertEqual(field['storage']['kind'], 'podman_secret', field['key'])
-                # Secret= lines are rendered by install.sh, and a cleared one must be dropped again
-                self.assertEqual((field['apply'], field['clearable']), ('install', True), field['key'])
+        self.assertIsNone(re.search(r'^WTB_SECRETS=', common, re.M), 'the container has no credential list any more')
+        retired = re.search(r'WTB_RETIRED_SECRETS=\(([^)]*)\)', common).group(1).split()
+        self.assertEqual(sorted(retired), sorted('woowtechbot-' + k.replace('_', '-') for k in (
+            'signin_relay_token', 'signin_access_client_secret', 'apporo_odoo_mcp_url', 'woow_prod_odoo_mcp_url',
+            'android_push_credential')))
 
     def test_every_setting_is_optional(self):
         # 0.1.9 (owner, 12-28): no field is required; empty uses the default, a half-filled feature stays off
@@ -127,7 +138,7 @@ class Manifest(unittest.TestCase):
         # The installer checks every setting in a throwaway container before it replaces the running one; a
         # plain restart does not. Only settings the entry checks on their own may be runtime.
         runtime = sorted(f['key'] for f in NORMALIZED.values() if f['apply'] == 'runtime')
-        self.assertEqual(runtime, ['llm_gw_max_tokens', 'server_name', 'timezone', 'turns_max_running'])
+        self.assertEqual(runtime, ['server_name', 'timezone', 'turns_max_running'])
         self.assertEqual(MANIFEST['install']['argv'], ['scripts/install.sh', '--restart'])
 
 
@@ -142,7 +153,7 @@ class EntryAgreement(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
-    def agree(self, key, values, context=None, secrets=None, refused=()):
+    def agree(self, key, values, context=None, refused=()):
         """Every value the page accepts passes the entry with `context`; `refused` must be refused by the page."""
         field = NORMALIZED[key]
         cases, shown = [], []
@@ -153,7 +164,7 @@ class EntryAgreement(unittest.TestCase):
             env = {**example_env(), **(context or {})}
             for name in field['env']:
                 env[name] = text
-            cases.append({'env': env, 'secrets': secrets or {}})
+            cases.append({'env': env})
             shown.append(value)
         self.assertTrue(cases, f'{key}: the page refused every sample')
         for value, problem in zip(shown, self.entry(cases)):
@@ -162,7 +173,7 @@ class EntryAgreement(unittest.TestCase):
             self.assertIsNone(page_text(key, value), f'{key}={value!r}: the page must refuse it')
 
     def test_the_example_itself_passes(self):
-        self.assertEqual(self.entry([{'env': example_env(), 'secrets': {}}]), [None])
+        self.assertEqual(self.entry([{'env': example_env()}]), [None])
 
     def test_runtime_settings(self):
         long_name = '伺服器' * 21 + 'ab'  # 65 characters
@@ -171,7 +182,6 @@ class EntryAgreement(unittest.TestCase):
         self.agree('turns_max_running', ['auto', '1', '9', '10', '59', '64', '3', ''],
                    refused=['0', '65', '007', '-1', 'Auto', '3.5', '100'])
         self.agree('timezone', [o['value'] for o in NORMALIZED['timezone']['options']] + [''], refused=['Mars/Base'])
-        self.agree('llm_gw_max_tokens', [1, 4096, 32000, 1000000], refused=[0, 1000001, 1.5, True])
 
     def test_installer_settings_in_a_consistent_context(self):
         self.agree('public_url', ['https://bot.example.com', 'http://192.168.1.20:18799', 'https://bot.example.com/',
@@ -181,41 +191,11 @@ class EntryAgreement(unittest.TestCase):
         self.agree('published_url', ['https://bot-apps.example.net', 'https://apps.example.org:8443/', ''],
                    context={'WTB_PUBLIC_URL': 'https://bot.example.com'},
                    refused=['http://bot-apps.example.net', 'https://bot-apps.example.net/x'])
-        self.agree('llm_gw_upstream', ['https://models.example.com/v1', 'http://litellm:4000', 'http://10.0.0.5:4000/v1'],
-                   context={'WTB_LLM_GW_ENABLED': 'true'},
-                   refused=['https://key@models.example.com/v1', 'https://models.example.com/v1?key=1',
-                            'models.example.com', 'https://models.example.com/#x'])
-        self.agree('signin_relay_url', ['https://odoo.example.com/api/woowtechbot/signin-mail',
-                                        'https://mail.example.com:8443/api/woowtechbot/signin-mail'],
-                   secrets={'woowtechbot-signin-relay-token': RELAY_TOKEN},
-                   refused=['http://odoo.example.com/api/woowtechbot/signin-mail', 'https://odoo.example.com/',
-                            'https://odoo.example.com/api/woowtechbot/signin-mail?x=1'])
-        self.agree('android_push_relay_url', ['https://push.example.com/v1/android-push',
-                                              'https://push.example.com:8443/v1/android-push'],
-                   context={'WTB_ANDROID_PUSH_ENABLED': 'true'},
-                   secrets={'woowtechbot-android-push-credential': PUSH_CREDENTIAL},
-                   refused=['http://push.example.com/v1/android-push', 'https://push.example.com/v1/android-push?a=1',
-                            'https://u:p@push.example.com/v1/android-push'])
-
-    def test_credentials(self):
-        for key, name, good, bad in [
-                ('apporo_odoo_mcp_url', 'woowtechbot-apporo-odoo-mcp-url', ODOO_URL,
-                 ['http://odoo.example.com/private_abc/mcp', 'https://odoo.example.com/mcp', ODOO_URL + ' ']),
-                ('woow_prod_odoo_mcp_url', 'woowtechbot-woow-prod-odoo-mcp-url', ODOO_URL, [ODOO_URL + '/x']),
-                ('android_push_credential', 'woowtechbot-android-push-credential', PUSH_CREDENTIAL,
-                 ['A' * 42, 'A' * 129, 'A' * 42 + '=']),
-                ('signin_relay_token', 'woowtechbot-signin-relay-token', RELAY_TOKEN,
-                 [RELAY_TOKEN[:-1], 'Bearer ' + RELAY_TOKEN, RELAY_TOKEN.upper()])]:
-            with self.subTest(key):
-                self.assertEqual(page_text(key, good), good)
-                for value in bad:
-                    self.assertIsNone(page_text(key, value), f'{key}: {value[:12]}... must be refused')
-                env = example_env()
-                if key == 'android_push_credential':
-                    env.update(WTB_ANDROID_PUSH_ENABLED='true', WTB_ANDROID_PUSH_RELAY_URL='https://push.example.com/v1/android-push')
-                if key == 'signin_relay_token':
-                    env.update(WTB_SIGNIN_RELAY_URL='https://odoo.example.com/api/woowtechbot/signin-mail')
-                self.assertEqual(self.entry([{'env': env, 'secrets': {name: good}}]), [None])
+    def test_an_older_env_file_with_the_removed_settings_still_passes(self):
+        old = {**example_env(), 'WTB_SIGNIN_RELAY_URL': 'https://odoo.example.com/api/woowtechbot/signin-mail',
+               'WTB_LLM_GW_ENABLED': 'true', 'WTB_LLM_GW_UPSTREAM': '', 'WTB_LLM_GW_MAX_TOKENS': '0',
+               'WTB_ANDROID_PUSH_ENABLED': 'yes', 'WTB_ANDROID_PUSH_RELAY_URL': 'http://x', 'WTB_SIGNIN_ACCESS_CLIENT_ID': 'id'}
+        self.assertEqual(self.entry([{'env': old}]), [None])
 
 
 FAKE_PODMAN = r'''#!/bin/bash
@@ -279,13 +259,12 @@ class Placeholders(unittest.TestCase):
                                                          'woowtechbot-woow-prod-odoo-mcp-url unset'])
         self.assertNotIn('--showsecret', self.log.read_text(), 'the value of a secret must never be read')
 
-    def test_render_args_mounts_only_set_credentials(self):
+    def test_render_args_mounts_no_secret_even_when_an_older_version_left_one(self):
         result = self.bash('QL_ENV_MODE_CHECK=0 ql_env_load "$REPO/config/woowtechbot.env.example"\n'
                            'RENDER_ARGS=()\nrender_args "$REPO/config/woowtechbot.env.example"\n'
                            'printf "%s\\n" "${RENDER_ARGS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stderr)
-        lines = [line for line in result.stdout.splitlines() if 'Secret=' in line]
-        self.assertEqual(lines, ['WTB_SECRET_LINES=Secret=woowtechbot-signin-relay-token,type=mount,uid=0,gid=0,mode=0400'])
+        self.assertEqual([line for line in result.stdout.splitlines() if 'Secret' in line], [])
 
     def test_render_args_with_every_value_empty_uses_the_defaults(self):
         empty = self.root / 'empty.env'
@@ -309,7 +288,7 @@ class Placeholders(unittest.TestCase):
         defaults = dict(re.findall(r'\[(WOOW_WTB_[A-Z_]+)\]=(\S+?)[\s)]', render))
         self.assertEqual(defaults, example, 'the example shows the defaults an empty knob gets')
 
-    def test_the_settings_check_mounts_only_set_credentials(self):
+    def test_the_settings_check_mounts_no_secret(self):
         install = (REPO / 'scripts/install.sh').read_text(encoding='utf-8')
         start = install.index('wtb_check_settings() {')
         end = install.index('\n# Verify the newly built image', start)
@@ -319,17 +298,33 @@ class Placeholders(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         run = [line for line in self.log.read_text().splitlines() if line.startswith('run ')]
         self.assertEqual(len(run), 1, run)
-        mounts = re.findall(r'--secret (\S+)', run[0])
-        self.assertEqual(mounts, ['woowtechbot-signin-relay-token,type=mount,uid=0,gid=0,mode=0400'])
+        self.assertNotIn('--secret', run[0])
 
-    def test_secret_list_shows_a_placeholder_as_unset(self):
+    def test_secret_list_shows_a_placeholder_as_unset_and_names_leftovers(self):
         result = subprocess.run(['bash', str(REPO / 'scripts/secret.sh'), 'list'], env=self.env, capture_output=True,
                                 text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), [
-            'set    signin-relay-token', 'unset  signin-access-client-secret', 'unset  apporo-odoo-mcp-url',
-            'unset  woow-prod-odoo-mcp-url', 'unset  android-push-credential', 'unset  tunnel-token',
-            'set    apps-tunnel-token'])
+        lines = result.stdout.splitlines()
+        self.assertEqual(lines[:2], ['unset  tunnel-token', 'set    apps-tunnel-token'])
+        # a secret of a removed setting is listed only while it is there (placeholder or not), so it can be cleared
+        self.assertEqual([line.split()[1] for line in lines[2:]],
+                         ['signin-relay-token', 'apporo-odoo-mcp-url', 'android-push-credential'])
+        self.assertTrue(all(line.startswith('unused ') and '0.1.14-1' in line for line in lines[2:]), lines)
+        self.assertNotIn('--showsecret', self.log.read_text())
+
+    def test_secret_set_refuses_a_removed_setting_and_clear_removes_it(self):
+        def run(*args):
+            return subprocess.run(['bash', str(REPO / 'scripts/secret.sh'), *args], env=self.env, capture_output=True,
+                                  text=True, timeout=60, input='x' * 50 + '\n')
+        refused = run('set', 'signin-relay-token')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('removed in 0.1.14-1', refused.stderr)
+        self.assertFalse(self.log.exists() and 'secret create' in self.log.read_text())
+        cleared = run('clear', 'signin-relay-token')
+        self.assertEqual(cleared.returncode, 0, cleared.stderr)
+        self.assertIn('secret rm woowtechbot-signin-relay-token', self.log.read_text())
+        unknown = run('clear', 'no-such-secret')
+        self.assertNotEqual(unknown.returncode, 0)
 
     def test_the_installer_starts_a_tunnel_only_for_a_set_token(self):
         install = (REPO / 'scripts/install.sh').read_text(encoding='utf-8')

@@ -85,7 +85,9 @@ wtb_export_volume "$name" "$tmp/encrypted" "$recipient"
 age -r "$recipient" "$REPO/config/woowtechbot.env.example" >"$tmp/encrypted/woowtechbot.env.age"
 chmod 600 "$tmp/encrypted/woowtechbot.env.age"
 printf 'synthetic-secret\n\n' | podman secret create "$secret" - >/dev/null
-WTB_SECRETS=("$secret")
+# The bot's own credentials are those of settings removed in 0.1.14-1: a backup made by an older version
+# carries them, and they must still verify and restore unchanged.
+WTB_RETIRED_SECRETS=("$secret")
 WTB_TUNNEL_SECRETS=()
 wtb_export_secrets "$tmp/encrypted" "$recipient"
 age -d -i "$tmp/identity" "$tmp/encrypted/secrets/$secret.age" \
@@ -99,14 +101,14 @@ podman secret inspect --showsecret --format '{{json .SecretData}}' "$secret" \
 printf 'random-placeholder\n' | podman secret create --label io.woowtech.placeholder=true "$placeholder" - >/dev/null
 [[ $(wtb_secret_state "$secret") == set && $(wtb_secret_state "$placeholder") == placeholder \
   && $(wtb_secret_state "$name-absent") == absent ]]
-WTB_SECRETS=("$secret" "$placeholder")
+WTB_RETIRED_SECRETS=("$secret" "$placeholder")
 mkdir -m 700 "$tmp/with-placeholder"
 wtb_export_secrets "$tmp/with-placeholder" "$recipient"
 [[ $WTB_EXPORTED_SECRETS == "$secret" && -f $tmp/with-placeholder/secrets/$secret.age \
   && ! -e $tmp/with-placeholder/secrets/$placeholder.age ]]
 age -d -i "$tmp/identity" "$tmp/with-placeholder/secrets/$secret.age" \
   | python3 -I -c 'import sys; assert sys.stdin.buffer.read() == b"synthetic-secret\n\n"'
-WTB_SECRETS=("$secret")
+WTB_RETIRED_SECRETS=("$secret")
 printf 'ok   an encrypted backup leaves a placeholder secret out and keeps the real one\n'
 printf 'format=woowtechbot-cold-v1\nversion=%s\nbase_image=%s\nmode=age\nrecipient=%s\nsecrets=%s\n' \
   "$WTB_VERSION" "$WTB_BASE_IMAGE" "$recipient" "$secret" >"$tmp/encrypted/manifest.txt"

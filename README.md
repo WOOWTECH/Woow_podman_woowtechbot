@@ -40,19 +40,16 @@ scripts/pair.sh browser       # 取得瀏覽器一次性配對碼，登入後就
 
 設定檔每一行都是 `KEY=VALUE`。下表的 `WTB_*` 設定和 HA 外掛的選項同名同義，全部都是選填，留空就用預設值。
 
-開關打開但對應欄位沒填、只填一半或格式不對時（例如 Android 推播、公司登入信代寄、模型輸出上限閘道、Cloudflare Access），服務照常啟動，只有那一項不啟用：日誌寫一行「功能名＋原因代碼」，Cockpit 的 woowtechbot 頁「服務狀態」列出「XX 未啟用：缺少／格式不對 …」。日誌與頁面都不會出現設定值或密鑰。原因同時寫在資料卷的 `/data/.woowtechbot-feature-status.json`（格式 `woowtechbot-feature-status-v1`，只有功能名、`enabled` 與原因代碼）。數值類設定（同時任務數、輸出上限、時區、伺服器名稱）格式不對時改用預設值，同樣列出。
+設定格式不對時（例如服務網址不是來源、發布網址不是 HTTPS），服務照常啟動，只有那一項不啟用：日誌寫一行「功能名＋原因代碼」，Cockpit 的 woowtechbot 頁「服務狀態」列出「XX 未啟用：格式不對 …」。日誌與頁面都不會出現設定值。原因同時寫在資料卷的 `/data/.woowtechbot-feature-status.json`（格式 `woowtechbot-feature-status-v1`，只有功能名、`enabled` 與原因代碼）。數值類設定（同時任務數、時區、伺服器名稱）格式不對時改用預設值，同樣列出。
+
+0.1.14-1 起三個版本的設定整理成 7 欄（本人 2026-12-30 定案）：公司登入信代寄（4 欄）、模型輸出上限閘道（3 欄，含 OpenAI 相容模型輸出上限）、Android 直裝版遠端推播（3 欄）與兩個 Odoo MCP 私密網址拿掉了，背後的程式一起移除；直接模型連線的預設輸出上限仍是 32000，寫在程式裡。舊設定檔留著這些鍵也能正常啟動：它們會被忽略，日誌與安裝程式各寫一行列出鍵名（不印值），可以自己刪掉。詳見 [docs/settings-page.md](docs/settings-page.md)。
 
 | 設定 | HA 外掛選項 | 說明 |
 |---|---|---|
-| `WTB_PUBLIC_URL` | `public_url` | 選填。手機與其他瀏覽器使用的網址，例如 `https://bot.example.com`。設為 HTTPS 才會啟用「發布網站」。沒填時瀏覽器照常可用（在主機上或經 Cockpit 頁配對），手機配對要等填了這個網址 |
+| `WTB_PUBLIC_URL` | `public_url`（Podman 的 `ingress_origin` 也由它推出） | 選填。手機與其他瀏覽器使用的網址，例如 `https://bot.example.com`。設為 HTTPS 才會啟用「發布網站」。沒填時瀏覽器照常可用（在主機上或經 Cockpit 頁配對），手機配對要等填了這個網址 |
 | `WTB_PUBLISHED_URL` | `published_url` | 選填。發布網站專用的另一個 HTTPS 網址，要用不同的網域 |
 | `WTB_SERVER_NAME` | （PaaS 的伺服器名稱） | 選填。App 裡顯示的名稱；同時用 PaaS 或 HA 版時，用它分辨是哪一台 |
 | `WTB_FIRST_ADMIN_EMAIL` | `first_admin_email` | 選填。系統還沒有管理員時，用這個信箱建立第一位管理員，只套用一次。沒填時，第一個從 Cockpit 頁（或 `scripts/pair.sh browser`）用一次性配對碼登入的人就是管理員：這些配對碼一律帶管理員權限 |
-| `WTB_SIGNIN_RELAY_URL` | `signin_relay_url` | 選填。公司代寄登入信的網址；權杖放在密鑰 `signin-relay-token` |
-| `WTB_SIGNIN_ACCESS_CLIENT_ID` | `signin_access_client_id` | 選填。代寄網址前若有 Cloudflare Access，填它的 client id；secret 放在密鑰裡 |
-| `WTB_LLM_GW_MAX_TOKENS` | `llm_gw_max_tokens` | 選填。OpenAI 相容模型的輸出上限，預設 32000 |
-| `WTB_LLM_GW_ENABLED`、`WTB_LLM_GW_UPSTREAM` | `llm_gw_enabled`、`llm_gw_upstream` | 選填。模型請求閘道（`http://127.0.0.1:8092/v1`）；開啟但沒填網址時閘道不啟用 |
-| `WTB_ANDROID_PUSH_ENABLED`、`WTB_ANDROID_PUSH_RELAY_URL` | `android_push_enabled`、`android_push_relay_url` | 選填。離線 Android FCM 通知；預設關閉，要用時需本安裝專屬的 `android-push-credential` Podman secret 與 HTTPS `/v1/android-push` relay，沒填齊時推播不啟用 |
 | `WTB_TURNS_MAX_RUNNING` | （HA 為 auto） | 選填。同時執行的對話數，預設 3；PaaS 是 5 |
 | `TZ` | （HA 跟隨 HA 的時區） | 選填。時區，預設 `Asia/Taipei` |
 
@@ -60,18 +57,15 @@ scripts/pair.sh browser       # 取得瀏覽器一次性配對碼，登入後就
 
 ## 密鑰
 
-帳密一律存成 podman secret，不寫進設定檔。容器內只有 root 讀得到；bot 以 `maus` 身分執行，讀不到。
+0.1.14-1 起 bot 的容器沒有任何密鑰設定；剩下的帳密只有選用的對外通道權杖，存成 podman secret，只交給通道連線器，不進 bot 的容器。
 
 ```bash
 scripts/secret.sh list
-scripts/secret.sh set signin-relay-token        # 公司代寄登入信的權杖（wtbha1.…）
-scripts/secret.sh set signin-access-client-secret
-scripts/secret.sh set apporo-odoo-mcp-url        # 選填：Odoo MCP 唯讀
-scripts/secret.sh set woow-prod-odoo-mcp-url
-scripts/secret.sh set android-push-credential  # 僅使用這個 Podman 安裝專屬的 relay credential
 scripts/secret.sh set tunnel-token               # 選填：bot 自己的對外通道（見「對外網址」）
 scripts/install.sh                               # 套用
 ```
+
+舊版留下的 `signin-relay-token`、`signin-access-client-secret`、`apporo-odoo-mcp-url`、`woow-prod-odoo-mcp-url`、`android-push-credential` 不再掛進容器；`scripts/secret.sh list` 會把還在的列成 `unused`，不需要時用 `scripts/secret.sh clear <名稱>` 刪掉（套件不會自己刪，舊的加密備份帶著它們也照樣能還原）。
 
 ## 配對
 
@@ -158,37 +152,19 @@ scripts/install.sh
 - 你在客人的對話裡輸入的內容不會傳到 LINE，但機器人讀得到，之後可能會告訴那位客人。
 - **冷備份含有 LINE 的 Channel secret。** Channel secret 加密存在資料卷裡，但金鑰也在同一個資料卷；`scripts/backup.sh` 匯出整個資料卷，所以即使不加 `--with-secrets`，備份也等於含有 Channel secret（Telegram 權杖也一樣），請照「冷備份與還原」一節把備份當成密鑰保管。還原到同一台後連線仍在；還原或搬到另一台主機前，先在舊的那台中斷連線，不要讓兩台同時接同一個 LINE 帳號。
 
-## Email 驗證碼登入
+## 首位管理員與 Email 登入
 
-Cockpit 的 woowtechbot 管理頁提供「Email 登入設定」：可讀取、填寫首位管理員 email、公司登入信代寄網址及這台主機的專用權杖。已設定的權杖不會顯示，欄位留白會保留原值（Cockpit「應用軟體」設定頁清除權杖時留下的佔位 secret 不算已設定，這一頁會當成尚未設定，要重新填入權杖）；儲存只更新設定並標記待套用，不會重啟服務或寄信。待目前工作完成後，在主機執行 `scripts/install.sh` 才會驗證設定並套用。首位管理員信箱只在首次沒有管理員時初始化，已存在的管理員與裝置不會因此改變。這是登入驗證碼設定，不是一般郵件或備份失敗通知。
+Cockpit 的 woowtechbot 管理頁提供「首位管理員設定」：可讀取、填寫首位管理員 email（`WTB_FIRST_ADMIN_EMAIL`）。儲存只更新設定並標記待套用，不會重啟服務。待目前工作完成後，在主機執行 `scripts/install.sh` 才會驗證設定並套用。首位管理員信箱只在首次沒有管理員時初始化，已存在的管理員與裝置不會因此改變。
 
-信件由公司的代寄服務寄出，主機上不放 SMTP 密碼。每一台主機要有自己的代寄憑證，不沿用 HA 的。憑證由公司平台的系統管理員核發，需要提供：
+0.1.14-1 拿掉了公司登入信代寄（代寄網址、專用權杖、Cloudflare Access 兩欄），Podman 版不再寄 Email 驗證碼：成員用 Cockpit 頁或 `scripts/pair.sh` 產生的一次性配對碼登入。更新 checkout 後要再執行一次 `sudo scripts/cockpit-page.sh install`，主機上的管理頁才會換成新版（沒換的話舊頁面還會顯示代寄欄位，填了也不會生效）。
 
-- 站點名稱與負責人；
-- 登入網址，也就是 `WTB_PUBLIC_URL`；
-- 1 到 20 個測試收件信箱。新憑證一開始是測試模式，只會寄給這些信箱。
-
-拿到代寄網址與權杖後：
-
-```bash
-scripts/secret.sh set signin-relay-token   # 先放權杖（輸入時不顯示）
-scripts/install.sh --set WTB_SIGNIN_RELAY_URL=https://<公司代寄網址>/api/woowtechbot/signin-mail
-```
-
-誰可以用 Email 登入：
-
-- `WTB_FIRST_ADMIN_EMAIL`：還沒有任何管理員信箱時，把這個信箱設成第一位管理員，只套用一次。
-- 之後在 App 的設定裡管理，或在主機上執行下面的指令，立刻生效，不用重啟。加 `--chat-only` 的信箱只能聊天與核准，不能改設定。
+管理成員：在 App 的設定裡，或在主機上執行下面的指令，立刻生效，不用重啟。加 `--chat-only` 的成員只能聊天與核准，不能改設定。
 
 ```bash
 podman exec --user maus -e HOME=/data woowtechbot openmausbot access list
 podman exec --user maus -e HOME=/data woowtechbot openmausbot access add 信箱 --chat-only
 podman exec --user maus -e HOME=/data woowtechbot openmausbot access remove 信箱
 ```
-
-不在名單上的信箱要不到驗證碼。
-
-驗收：收件匣收到 8 碼驗證碼並成功登入一次；同一碼再用會被拒（401）。通過後才由管理員關掉測試模式。憑證最長 365 天，到期前要換發。
 
 ## Google Gemini（Antigravity）
 
@@ -225,25 +201,9 @@ scripts/install.sh --adopt-image ghcr.io/<組織>/woowtechbot-podman@sha256:<摘
 
 請只放在公司內部的私有登錄：映像含 Google 的專有檔案，對外散布前須先取得 Google 同意。
 
-## 選用的模型請求閘道（llm-gw）
+## 模型輸出上限
 
-這是容器內的模型請求轉送程式，預設關閉。模型請求沒有指定輸出長度時，它會補上上限，避免上游服務採用過小的預設值而截斷回覆或工具參數。已指定的上限會照原樣轉送；`WTB_LLM_GW_MAX_TOKENS` 也會傳給應用程式的 OpenAI 相容模型驅動，預設是 32000。
-
-需要使用閘道時，在設定檔填入以下三項，再執行 `scripts/install.sh` 套用（會重啟 bot）：
-
-```ini
-WTB_LLM_GW_ENABLED=true
-WTB_LLM_GW_UPSTREAM=https://models.example.com
-WTB_LLM_GW_MAX_TOKENS=32000
-```
-
-接著到 bot 的模型供應商設定，把 OpenAI 相容端點設為 `http://127.0.0.1:8092/v1`，API key 仍填在模型供應商設定裡。啟用閘道不會自動更改現有模型連線。上限要符合所選模型的限制。
-
-- 上游網址不可包含帳密、查詢參數或 `#` 片段。若上游已填 `https://models.example.com/v1`，模型端點就填 `http://127.0.0.1:8092`，避免出現兩次 `/v1`。
-- 8092 只聽容器內的 loopback，不對主機或公開網址開放。這裡的 `127.0.0.1` 指 bot 容器；若模型服務跑在主機上，必須另外安排容器能到達的位址。
-- 停用前，先把模型供應商端點改回可連線的上游，再設 `WTB_LLM_GW_ENABLED=false` 並重新套用。
-
-`tests/ha-suites.sh <HA 外掛的 checkout> llm-gw` 以同版本 HA 測試及隔離容器內的模擬上游，驗證預設停用、設定傳入、輸出上限、授權與路徑轉送、串流、中斷取消、錯誤回傳、重啟及閘道故障時容器退出。測試不連外、不使用正式模型金鑰。實機另以真上游驗證了 50 段長回覆（5,227 輸出 tokens）、自動補入 32,000 輸出上限、串流大型工具參數（18,821 字元）、重啟後健康狀態與 bot 回覆。指定的 Nemotron 免費模型在工具參數中只產生 1,024 字元，直連上游也一樣；大型參數因此以同一供應商的 `openai/gpt-6-sol` 模型驗證。詳見 `docs/validation/podman-real-provider-20261126.json`。
+直接模型連線（OpenAI 相容模型驅動）的請求本身沒有指定輸出長度時，用 32000 tokens，避免長回覆或大型工具參數在 4096 被截斷。這個值寫在程式裡（HA 外掛的 launcher 在沒有設定時用 32000），0.1.14-1 起不再能調；原本選用的模型請求閘道（容器內的 `http://127.0.0.1:8092/v1`）也一起拿掉了。升級前若把模型供應商端點設成 `http://127.0.0.1:8092/v1`，要先改回上游服務的網址，否則那個模型連線會連不上。`tests/ha-suites.sh <HA 外掛的 checkout> model-output` 檢查 32000 仍在、閘道不會啟動、舊設定不影響。
 
 ## 檔案製作與交付
 
@@ -286,7 +246,7 @@ scripts/restore.sh 備份目錄                          # 還原前輸入 woowt
 
 備份會放在 `~/.local/share/woow-backups/woowtechbot/backup-<時間>/`，包含資料磁碟匯出、設定檔、版本資訊和 SHA-256 校驗值。資料磁碟有 bot、對話、附件、模型登入與裝置登入狀態，所以目錄設為 0700、檔案設為 0600，搬到別處時也要保持私密。備份時會停止 bot，避免 SQLite 等檔案在寫入中被複製；若原本是執行中，完成後會啟動並檢查健康。備份不自動刪除。
 
-一般備份不包含 Podman 密鑰，適合同一台主機還原，既有密鑰會保留。如果要帶到另一台主機、連公司代寄信和通道密鑰也一起還原，先用 `age-keygen -o 私鑰檔` 建立密鑰組，妥善保管私鑰，然後用 `age-keygen -y 私鑰檔` 取得公鑰：
+一般備份不包含 Podman 密鑰，適合同一台主機還原，既有密鑰會保留。如果要帶到另一台主機、連通道密鑰（以及舊版留下、已拿掉設定的密鑰）也一起還原，先用 `age-keygen -o 私鑰檔` 建立密鑰組，妥善保管私鑰，然後用 `age-keygen -y 私鑰檔` 取得公鑰：
 
 ```bash
 scripts/backup.sh --age-recipient age1...              # 資料、設定、Podman 密鑰皆加密
@@ -327,12 +287,12 @@ scripts/restore.sh 備份目錄 --identity 私鑰檔 --with-secrets
 
 - `node --test tests/*.test.cjs`、`tests/dryrun.local.sh`：不需要映像，CI 每次都跑。
 - `tests/smoke.sh`：安裝後在主機上跑，檢查服務、開放的埠、設定與密鑰的權限、資源上限、網頁圖示、配對碼只能用一次、配對碼不進日誌。會產生並用掉一組配對碼，最後清乾淨。
-- `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式、Email 登入、llm-gw），不另外抄一份。可在後面指定 `toolchain`、`published`、`signin` 或 `llm-gw`，只跑其中一項。
+- `tests/ha-suites.sh <HA 外掛的 checkout>`：拿同一版 HA 外掛自己的測試來跑 Podman 映像（工具、發布網站兩種模式），不另外抄一份，另檢查直接模型連線的輸出上限 32000（`model-output`）。可在後面指定 `toolchain`、`published` 或 `model-output`，只跑其中一項。Email 登入與 llm-gw 兩項跟著設定在 0.1.14-1 拿掉。
 - `tests/derivative-file-smokes.sh <Podman 映像> <HA 外掛的 checkout>`：拿所採用 HA 版本同一個 commit 的檔案產生與交付 smoke，以套件自己的啟動程式和範例設定，在無網路、用全新暫存資料卷的容器裡測 Podman 映像（模型是 smoke 自帶的腳本替身）。CI 的 base-image 工作建好映像後會跑。
 - `tests/public.sh`：用本機的 TLS 替身試跑 `check-public.sh`，也確認它會擋下接錯的設定。
-- `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
-- `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰與佔位密鑰（加密備份只帶真的那個）、匯入與校驗拒絕；不碰正式資料卷。CI 用真的 rootless podman 與 age 跑它，並用一個獨立的 secret 儲存區跑 Cockpit 管理頁的登入信設定；另測危險 tar 路徑的拒絕。
-- `python3 tests/test_placeholder_secrets.py`：用假的 podman 與 age（不需要容器和 age）測試佔位 secret 不進加密備份、真的密鑰一個都不少且內容不變、podman 回報失敗時備份停下來、還原後不會出現佔位 secret，以及 `scripts/cockpit-page.sh status` 對登入信元件的比對；CI 的 app-settings 工作會跑。Cockpit 管理頁登入信設定的同類測試在 `tests/test_cockpit_mail.py`。
+- `tests/runtime.sh`：用一個用完即丟、沒有網路的容器，跑 HA 外掛的執行期檢查（Odoo MCP 唯讀閘道不會啟動、容器沒有掛 secret、未配對與假冒 HA 入口的請求被拒、引擎版本），不影響已安裝的 bot。
+- `tests/backup-restore.sh`：用拋棄式 Podman 資料卷測試明文／加密備份、SQLite、連結、合成密鑰與佔位密鑰（加密備份只帶真的那個）、匯入與校驗拒絕；不碰正式資料卷。CI 用真的 rootless podman 與 age 跑它，並在真的安裝鎖下跑 Cockpit 管理頁的首位管理員設定；另測危險 tar 路徑的拒絕。舊版留下的密鑰（已拿掉的設定）在備份裡照樣驗證與還原。
+- `python3 tests/test_placeholder_secrets.py`：用假的 podman 與 age（不需要容器和 age）測試佔位 secret 不進加密備份、真的密鑰一個都不少且內容不變、podman 回報失敗時備份停下來、還原後不會出現佔位 secret，以及 `scripts/cockpit-page.sh status` 對管理員設定元件的比對；CI 的 app-settings 工作會跑。Cockpit 管理頁首位管理員設定的測試在 `tests/test_cockpit_mail.py`。
 
 ## 與其他版本對照
 

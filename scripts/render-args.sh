@@ -7,15 +7,14 @@
 # starts the version tag (CI and dry runs). With the 64-hex ID of the image that install.sh has verified
 # it starts exactly that image (Image=sha256:<id>), so a tag that is moved later cannot change it.
 #
-# Secret= lines are rendered for the optional credentials that are set as podman secrets on this
-# host (mounted root-only: the bots run as the image's maus user and must not read them). The
-# test-only knob WTB_RENDER_ASSUME_SECRETS=all renders every line without asking podman, so CI can
-# check the syntax; on a host, a secret that does not exist would stop the container from starting.
+# From 0.1.14-1 the bot's container gets no podman secret: the settings that were credentials (the
+# sign-in mail relay token and its Cloudflare Access secret, the two Odoo MCP private URLs and the
+# Android push credential) were removed. Only the optional tunnel connectors still mount their token.
 
 # wtb_secret_present <name>: the podman secret exists and holds a value someone set. The Cockpit
 # settings page (config/settings.json, scripts/lib/woow_app_settings.py) never deletes a credential:
 # clearing one replaces it with a random placeholder labelled io.woowtech.placeholder=true. That
-# counts as not set here, so neither a Secret= line, install.sh's settings check nor
+# counts as not set here, so neither install.sh (tunnel connectors), the cold backup nor
 # scripts/secret.sh list takes it for a credential. Reads the label only, never the value.
 wtb_secret_present() {
   local placeholder
@@ -55,7 +54,7 @@ wtb_knob() {
 }
 
 render_args() {
-  local bind port pport memory cpus pids prefix version image published secret lines='' image_id=${2:-}
+  local bind port pport memory cpus pids prefix version image published image_id=${2:-}
   bind=$(wtb_knob WOOW_WTB_BIND)
   ql_assert_match WOOW_WTB_BIND "$bind" 'all|[0-9]{1,3}(\.[0-9]{1,3}){3}'
   port=$(wtb_knob WOOW_WTB_PORT)
@@ -81,14 +80,7 @@ render_args() {
   fi
   published=''
   [[ -z $(ql_env_get WTB_PUBLISHED_URL "") ]] || published="PublishPort=$prefix$pport:8081"
-  for secret in woowtechbot-signin-relay-token woowtechbot-signin-access-client-secret \
-    woowtechbot-apporo-odoo-mcp-url woowtechbot-woow-prod-odoo-mcp-url \
-    woowtechbot-android-push-credential; do
-    if [[ $(ql_env_get WTB_RENDER_ASSUME_SECRETS "") == all ]] || wtb_secret_present "$secret"; then
-      lines+="Secret=$secret,type=mount,uid=0,gid=0,mode=0400"$'\n'
-    fi
-  done
   # shellcheck disable=SC2034 # RENDER_ARGS is read by the caller
   RENDER_ARGS=("WTB_IMAGE=$image" "WTB_PUBLISH=$prefix$port" "WTB_PUBLISH_PUBLISHED=$published"
-    "WTB_SECRET_LINES=${lines%$'\n'}" "WOOW_WTB_MEMORY=$memory" "WOOW_WTB_CPUS=$cpus" "WOOW_WTB_PIDS_LIMIT=$pids")
+    "WOOW_WTB_MEMORY=$memory" "WOOW_WTB_CPUS=$cpus" "WOOW_WTB_PIDS_LIMIT=$pids")
 }
