@@ -96,6 +96,13 @@ printf changed | podman secret create --replace "$secret" - >/dev/null
 wtb_restore_secret_set "$tmp/encrypted" "$secret" "$tmp/identity"
 podman secret inspect --showsecret --format '{{json .SecretData}}' "$secret" \
   | python3 -I -c 'import json,sys; assert json.load(sys.stdin) == "synthetic-secret\n\n"'
+# The secret was cleared before the restore (secret.sh clear of a removed setting's secret, or a new host):
+# it is created again (podman 4.9 refuses "secret create --replace" for a name that does not exist).
+podman secret rm "$secret" >/dev/null
+wtb_restore_secret_set "$tmp/encrypted" "$secret" "$tmp/identity"
+podman secret inspect --showsecret --format '{{json .SecretData}}' "$secret" \
+  | python3 -I -c 'import json,sys; assert json.load(sys.stdin) == "synthetic-secret\n\n"'
+printf 'ok   an encrypted backup restores a secret that was cleared before the restore\n'
 # What the Cockpit settings page leaves when it clears a credential is a labelled placeholder: it is no
 # credential, so an encrypted backup leaves it out (and keeps the real secret next to it).
 printf 'random-placeholder\n' | podman secret create --label io.woowtech.placeholder=true "$placeholder" - >/dev/null

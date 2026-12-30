@@ -155,7 +155,11 @@ wtb_restore_secret_set() {
   for s in "${WTB_RETIRED_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
     file=$dir/secrets/$s.age
     if [[ " $names " == *" $s "* ]]; then
-      age -d -i "$identity" "$file" | podman secret create --replace "$s" - >/dev/null || return 1
+      # podman 4.9 refuses "secret create --replace" for a name that does not exist yet ("deleting secret :
+      # : no secret data with ID"), e.g. a removed setting's secret cleared with secret.sh before the restore.
+      local -a create=(secret create)
+      if podman secret exists "$s"; then create+=(--replace); fi
+      age -d -i "$identity" "$file" | podman "${create[@]}" "$s" - >/dev/null || return 1
     elif podman secret exists "$s"; then
       podman secret rm "$s" >/dev/null || return 1
     fi

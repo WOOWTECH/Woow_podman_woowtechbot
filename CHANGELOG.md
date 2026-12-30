@@ -17,6 +17,7 @@ the revision of this repo's packaging on it.
 - `entry.cjs` 不讀上面的鍵，`WTB_*` 照舊不傳給應用；設定檔留著它們也能正常啟動，日誌與 `scripts/install.sh` 的設定檢查各寫一行「這些設定已在 0.1.14-1 移除、不再使用」並列出鍵名（不印值；舊範例檔原本的 `32000`、`false` 不算）。功能狀態檔與 Cockpit 頁不再出現這些功能名。
 - bot 的容器不再掛任何 podman secret（`Secret=` 行與 `WTB_SECRET_LINES` 拿掉）。舊版留下的 5 個 secret 不會自動刪：`scripts/install.sh` 會提醒還留著哪些，`scripts/secret.sh list` 列成 `unused`，`scripts/secret.sh clear <名稱>` 可刪除（不能再 `set`）；舊版做的加密備份帶著它們，照樣能驗證與 `--with-secrets` 還原；`scripts/uninstall.sh --purge` 會一起刪。
 - 共用核心（`config/core.lock.json`、補丁）不動：核心裡的公司登入信代寄與 Android 直裝版推播功能仍在（PaaS 正式站在用），Podman 只是不再有入口，環境變數不設就是關。
+- 修正（舊問題，這次實測發現）：`scripts/restore.sh --with-secrets` 還原加密備份時，備份裡有、主機上已經沒有的 secret（例如用 `secret.sh clear` 刪掉的舊設定密鑰，或搬到新主機）在 podman 4.9 會失敗（`podman secret create --replace` 遇到不存在的名稱報「no secret data with ID」），整個還原退回。現在不存在的名稱改成直接建立。
 - 更新 checkout 後要再執行 `sudo scripts/cockpit-page.sh install`，主機上的 Cockpit 管理頁才會換成新版（`scripts/cockpit-page.sh status` 的「管理員設定元件」一行會說明）。
 - 測試：`tests/ha-suites.sh` 的 `signin`、`llm-gw` 兩項拿掉，改成 `model-output`（32000 仍在、閘道不啟動、舊設定不影響）；`tests/runtime.sh` 改查 Odoo 閘道不啟動、容器沒有掛 secret；`tests/derivative-file-smokes.sh` 不再帶 Odoo MCP 測試網址；CI 的設定檢查改驗舊鍵被忽略且只列鍵名。
 
