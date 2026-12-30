@@ -39,7 +39,7 @@ RUNTIME_FILES = {
     'agy_acp_server.par': (927707135, '7e06ec4aab6dcff53911a16c124692bc95c8848b2a1fd3220be6f67dbe7efafb'),
     'localharness_external': (133926136, '55b2d1d8206d3f38353cdba3c5c5d087cd718241b90500bce4f8009f64495285'),
 }
-CORE_SHA256 = 'a82088940fd9161f95f2674cd184c48fba042c78d31dd1d09741c69adf47f3da'
+CORE_SHA256 = '35dccba8f9dc1f09794fe6950a6252cad1b69515f84b3b444f4a95d511ba5c0a'
 if CORE_SHA256:
     raw = (Path(__file__).resolve().parents[1] / 'config/core.lock.json').read_bytes()
     # Only scripts/prepare-ha-upgrade.py and scripts/test-local-core.py set WTB_PIN_UPDATE: they read these
@@ -54,9 +54,9 @@ WRAPPER_DIR = 'woowtechbot-podman'
 # The base the image must be built on: scripts/common.sh WTB_BASE_IMAGE. An image built on it holds its
 # layers first and in the same order, so the chain ID (OCI image spec) of that many leading layers is
 # one hash for all of them.
-BASE_IMAGE = 'sha256:294cb67378f525d8cdb3e122230dcf4a3bac9544e66f43c966a90e3823464967'
+BASE_IMAGE = 'sha256:96a97a213ea8acf1616f3c3d285545d3a7522a8056db246db72db3afdf82cde8'
 BASE_LAYER_COUNT = 42
-BASE_CHAIN_ID = 'sha256:cee9ecfcbea2d6d825438ca1c17dc189f656dcb084271b5800cad3424263e466'
+BASE_CHAIN_ID = 'sha256:4c61c15f8809b4af501d3d517efad8a19359fa3392e4c8c739fa5697b8a4cb32'
 
 ENTRYPOINT = ['/usr/bin/tini', '-s', '--']
 CMD = ['node', '/opt/woowtechbot-podman/entry.cjs']
