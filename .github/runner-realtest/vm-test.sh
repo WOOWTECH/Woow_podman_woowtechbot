@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# vm-test.sh: woowtechbot Podman edition, real-host test of the published 0.1.8-1 (main 7df81bc, HA 0.1.8
-# base from GHCR) -> the 0.1.12-1 draft (wtb/0530-podman-0.1.11-1, PR #38: 0.1.9 optional settings + pins to the
-# PUBLISHED HA 0.1.12 amd64 image, core OpenMausBot 0.1.219 + LINE patch 0039 rev 6 + LINE fixes 0049), run INSIDE a disposable Ubuntu 24.04
-# VM or GitHub runner as an ordinary sudo user. Never run it on a real host: it installs, upgrades, restores, rolls
-# back and finally purges the woowtechbot Podman install of this user.
+# vm-test.sh: woowtechbot Podman edition, real-host upgrade test of the 0.1.14-1 settings trim (PR #39,
+# wtb/1200-podman-settings-trim) with the twelve removed settings still filled in. Installs the 0.1.12-1 draft
+# (PR #38, 9b21e7e, published HA 0.1.12 base from GHCR), fills every removed setting with fake values (env file
+# lines and podman secrets), then upgrades to the trim and checks that the service runs, the Cockpit settings page
+# (scripts/settings.py get / apply) works with the kept fields, the old keys are ignored (named once, never their
+# values; nothing mounted, no gateway, no WTB_ variable in the app; 32000 still built in), the leftover secrets can be
+# listed and cleared, an older encrypted backup with those secrets still verifies and restores, smoke passes, and
+# uninstall --purge removes everything. Run INSIDE a disposable Ubuntu 24.04 VM or GitHub runner as an ordinary sudo
+# user. Never run it on a real host: it installs, upgrades, restores and finally purges the woowtechbot Podman install.
 #
 # Inputs (environment; defaults in brackets):
-#   WTB_TRIAL_REF    Podman commit to upgrade to (the 0.1.12-1 draft)  [9b21e7e55e12e72da401964e6b048342f1144fc9]
-#   WTB_MAIN_REF     Podman 0.1.8-1 commit (main)                      [7df81bca9947e8fa94957fb5018282c34af9930f]
+#   WTB_TRIAL_REF    Podman commit to upgrade to (the trim)       [7418f05de4ba0afdde12b858cd69164eb3eb3dee]
+#   WTB_MAIN_REF     Podman commit to install first (0.1.12-1)    [9b21e7e55e12e72da401964e6b048342f1144fc9]
 #   WTB_REPO_URL     [https://github.com/WOOWTECH/Woow_podman_woowtechbot.git]
 #   WTB_HA_REPO_URL  [https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git]
-#   WTB_OUT          results, logs, backups key                        [~/vm-test-out]
+#   WTB_OUT          results, logs, backups key                   [~/vm-test-out]
 #   WTB_I_AM_TEST_VM 1 declares this machine a disposable test VM; without it the hostname must
 #                    start with "wtb-podman", otherwise the script stops before doing anything
 #
-# The 0.1.12-1 checkout already carries the release pins (config/ha-base.json from the anonymously read GHCR
-# manifest of ghcr.io/woowtech/amd64-woowtechbot:0.1.12); the ha-pull step pulls that base by digest from GHCR
-# and checks it, so no candidate archive and no relabelled copy are needed.
-# No step prints a pairing code, cookie or key. The age key is a test key made here.
+# Every "secret" here is a made-up test value; the Odoo MCP host names point at a fake TLS listener on the runner.
+# No step prints a pairing code, cookie or key, and the fake values are only ever searched for, never printed.
 set -uo pipefail
 umask 022
 
@@ -30,11 +32,11 @@ if [[ ${WTB_I_AM_TEST_VM:-} != 1 && $VM_HOST != wtb-podman* ]]; then
 fi
 
 OUT=${WTB_OUT:-$HOME/vm-test-out}
-MAIN_REF=${WTB_MAIN_REF:-7df81bca9947e8fa94957fb5018282c34af9930f}
+MAIN_REF=${WTB_MAIN_REF:-9b21e7e55e12e72da401964e6b048342f1144fc9}
 REPO_URL=${WTB_REPO_URL:-https://github.com/WOOWTECH/Woow_podman_woowtechbot.git}
 HA_REPO_URL=${WTB_HA_REPO_URL:-https://github.com/WOOWTECH/Woow_ha_woowtechbot_add_on.git}
 PODMAN_REPO_WEB=https://github.com/WOOWTECH/Woow_podman_woowtechbot
-SRC=$OUT/src VOLD=$OUT/src/podman-0.1.8-1 VNEW=$OUT/src/podman-0.1.12-1 HA=$OUT/src/ha
+SRC=$OUT/src VOLD=$OUT/src/podman-0.1.12-1 VNEW=$OUT/src/podman-trim HA=$OUT/src/ha
 PRIV=$OUT/private B=$OUT/backups
 STEPS=$OUT/steps.jsonl RESULT=$OUT/result.json
 BACKUP_ROOT=$HOME/.local/share/woow-backups/woowtechbot
@@ -54,7 +56,7 @@ export DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTI
 
 # ---- bookkeeping ------------------------------------------------------------------------------
 NEW_BASE='' UPG_EPOCH='' UPG_NRESTARTS='' UPG_MAINPID_TS='' UPG_CID=''
-CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-9b21e7e55e12e72da401964e6b048342f1144fc9}
+CONFIG_ID='' HA_COMMIT='' RUN_ID='' HA_VERSION='' TRIAL_REF=${WTB_TRIAL_REF:-7418f05de4ba0afdde12b858cd69164eb3eb3dee}
 MARKER='' BOT_FOUND='' BASE='' JAR=$PRIV/cookies VERSION_OLD='' ABOUT_DETAIL=''
 DETAIL='' STOPPED=''
 n=0
@@ -220,6 +222,7 @@ data_check() {
   DETAIL="${DETAIL:+$DETAIL; }$what: marker file${BOT_FOUND:+ and bot} present"
 }
 
+
 # ---- steps ------------------------------------------------------------------------------------
 s_preflight() {
   . /etc/os-release
@@ -241,35 +244,13 @@ s_preflight() {
   free_gb=$(df -BG --output=avail "$HOME" | tail -1 | tr -dc 0-9)
   mem_gb=$(awk '/MemTotal/ {printf "%d", $2/1024/1024}' /proc/meminfo)
   ((free_gb >= 25)) || fail "only ${free_gb} GiB free in $HOME, need 25" || return 1
-  # The ghcr base of 0.1.8-1 (main) must be reachable anonymously (install.sh pulls it by digest).
+  # The ghcr base of 0.1.12-1 must be reachable anonymously (install.sh pulls it by digest).
   local tok
   tok=$(curl -s --max-time 20 'https://ghcr.io/token?scope=repository:woowtech/amd64-woowtechbot:pull' | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("token",""))')
   [[ -n $tok ]] || fail "ghcr.io anonymous pull token refused (is the HA package public?)" || return 1
   DETAIL="$PRETTY_NAME, podman $(podman --version | awk '{print $3}'), $(nproc) cpu, ${mem_gb} GiB RAM, ${free_gb} GiB free"
 }
 
-s_clone() {
-  git clone -q "$REPO_URL" "$VOLD" && git -C "$VOLD" checkout -q --detach "$MAIN_REF" || return 1
-  git clone -q "$REPO_URL" "$VNEW" || return 1
-  git -C "$VNEW" fetch -q origin "$TRIAL_REF" 2>/dev/null || :
-  git -C "$VNEW" checkout -q --detach "$TRIAL_REF" || return 1
-  read -r CONFIG_ID HA_COMMIT RUN_ID HA_VERSION < <(python3 -I -c '
-import json,sys; d=json.load(open(sys.argv[1]))
-print(d["config"], d["commit"], d["run"], d["release"])' "$VNEW/config/ha-base.json") || return 1
-  [[ $CONFIG_ID =~ ^sha256:[0-9a-f]{64}$ && $HA_COMMIT =~ ^[0-9a-f]{40}$ && $RUN_ID =~ ^[0-9]+$ ]] \
-    || fail "bad config/ha-base.json" || return 1
-  [[ $HA_VERSION == 0.1.12 ]] || fail "the draft pins HA $HA_VERSION, want 0.1.12" || return 1
-  NEW_BASE=$CONFIG_ID
-  git clone -q --filter=blob:none --no-checkout "$HA_REPO_URL" "$HA" || return 1
-  git -C "$HA" fetch -q origin "$HA_COMMIT" 2>/dev/null || :
-  git -C "$HA" checkout -q --detach "$HA_COMMIT" || return 1
-  [[ $(cat "$VOLD/VERSION") == 0.1.8-1 ]] || fail "main is not 0.1.8-1" || return 1
-  [[ $(cat "$VNEW/VERSION") == 0.1.12-1 ]] || fail "the draft's VERSION is $(cat "$VNEW/VERSION"), want 0.1.12-1" || return 1
-  cmp -s "$VNEW/config/core.lock.json" "$HA/core.lock.json" || fail "Podman draft core lock differs from HA $HA_COMMIT" || return 1
-  DETAIL="main $(git -C "$VOLD" rev-parse --short HEAD), draft $(git -C "$VNEW" rev-parse --short HEAD), HA $(git -C "$HA" rev-parse --short HEAD) (0.1.12, config ${CONFIG_ID:7:12})"
-}
-
-# The published HA 0.1.12 base, pulled by digest from GHCR the way install.sh does, then checked.
 s_ha_pull() {
   local lock_sha
   (cd "$VNEW" && python3 scripts/fetch-ha-base.py) || fail "fetch-ha-base.py (GHCR pull by digest)" || return 1
@@ -324,223 +305,6 @@ s_pins_tests() {
   say "$out"
   DETAIL="unit tests on the pinned checkout: $(tail -1 <<<"$out")"
   return $rc
-}
-
-s_install_old() {
-  (cd "$VOLD" && scripts/install.sh --accept-defaults) || return 1
-  set_base
-  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1" || return 1
-  get_health_version "$VOLD"
-  VERSION_OLD=$HV
-  [[ -n $VERSION_OLD ]] || fail "installed 0.1.8-1 but no core version from /api/health anywhere" || return 1
-  DETAIL="installed 0.1.8-1, core $VERSION_OLD ($HV_SRC)"
-}
-
-s_smoke_old() { smoke "$VOLD"; }
-
-s_marker() {
-  MARKER=vmtest-$(python3 -I -c 'import secrets; print(secrets.token_hex(6))')
-  podman exec woowtechbot sh -c 'umask 077; printf "%s" "$1" > /data/vm-test-marker.txt' sh "$MARKER" || return 1
-  [[ $(marker_file) == "$MARKER" ]] || fail "marker file not written" || return 1
-  api_login "$VOLD" || fail "could not pair a session for the marker bot" || return 1
-  local resp code
-  resp=$(api -w '\n%{http_code}' --data "{\"name\":\"$MARKER\"}" "$BASE/api/bots")
-  code=${resp##*$'\n'}
-  api_logout "$VOLD"
-  say "POST /api/bots answered $code"
-  if [[ $code == 200 || $code == 201 ]]; then
-    bot_listed "$VOLD" && BOT_FOUND=yes
-  fi
-  [[ $BOT_FOUND == yes ]] || fail "marker bot not created (POST /api/bots $code); the marker file is still checked" || return 1
-  DETAIL="marker $MARKER: bot and file in the data volume"
-}
-
-s_backup_old() {
-  age-keygen -o "$PRIV/age-identity" >/dev/null 2>&1 || return 1
-  chmod 600 "$PRIV/age-identity"
-  local r
-  r=$(age-keygen -y "$PRIV/age-identity")
-  (cd "$VOLD" && scripts/backup.sh --dest "$B/plain-old") || fail "plain backup" || return 1
-  (cd "$VOLD" && scripts/backup.sh --dest "$B/age-old" --age-recipient "$r") || fail "age backup" || return 1
-  (cd "$VOLD" && scripts/restore.sh "$B/plain-old" --verify-only) || fail "plain --verify-only" || return 1
-  (cd "$VOLD" && scripts/restore.sh "$B/age-old" --verify-only --identity "$PRIV/age-identity") || fail "age --verify-only" || return 1
-  [[ $(stat -c %a "$B/plain-old") == 700 && $(stat -c %a "$B/age-old") == 700 ]] || fail "backup directories are not 0700" || return 1
-  systemctl --user is-active --quiet woowtechbot.service || fail "bot not running again after the backups" || return 1
-  DETAIL="plain and age backups made and verified (0700)"
-}
-
-s_upgrade() {
-  local old
-  old=$(image_id localhost/woowtechbot-podman:0.1.8-1)
-  UPG_EPOCH=$(date +%s)
-  UPG_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service 2>/dev/null)
-  (cd "$VNEW" && scripts/install.sh) || return 1
-  UPG_MAINPID_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service 2>/dev/null)
-  UPG_CID=$(podman inspect --format '{{.Id}}' woowtechbot 2>/dev/null)
-  [[ -n $(image_id localhost/woowtechbot-podman:0.1.12-1) ]] || fail "no 0.1.12-1 image" || return 1
-  [[ $(image_id localhost/woowtechbot-podman:0.1.8-1) == "$old" ]] || fail "0.1.8-1 image was not kept" || return 1
-  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.12-1)" ]] || fail "running image is not 0.1.12-1" || return 1
-  [[ $(podman image inspect --format '{{index .Config.Labels "io.woowtech.base-image"}}' localhost/woowtechbot-podman:0.1.12-1) == "$NEW_BASE" ]] \
-    || fail "0.1.12-1 is not built on the published HA 0.1.12 base" || return 1
-  DETAIL="upgraded to 0.1.12-1 on $NEW_BASE; 0.1.8-1 image kept"
-}
-
-s_smoke_new() { smoke "$VNEW"; }
-
-s_checks_new() {
-  local v repo title phone edition
-  get_health_version "$VNEW"
-  v=$HV
-  [[ $v == 0.1.219 ]] || fail "/api/health version '$v' ($HV_SRC), want 0.1.219" || return 1
-  repo=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("repository",""))')
-  [[ $repo == "$PODMAN_REPO_WEB" ]] || fail "/api/brand repository '$repo'" || return 1
-  edition=$(curl -s --max-time 10 "$BASE/api/brand" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("editionVersion",""))')
-  [[ $edition == 0.1.12-1 ]] || fail "/api/brand editionVersion '$edition', want 0.1.12-1" || return 1
-  # The account page title (settings.scope.account); upstream's own account service strings keep MausBot.
-  title=$(podman exec woowtechbot sh -c 'grep -rhoF -e "\"settings.scope.account\":\"你的 {app} 帳號\"" -e "\"settings.scope.account\":\"你的 woowtechbot 帳號\"" -e "\"settings.scope.account\":\"你的 MausBot 帳號\"" /app/dist' | sort -u)
-  say "zh-TW account title: $title"
-  [[ -n $title ]] || fail "the zh-TW account title (settings.scope.account) is not in /app/dist" || return 1
-  [[ $title != *MausBot* ]] || fail "account title still says MausBot: $title" || return 1
-  # Core rev2: the Add a device phone card names upstream's MausBot phone app (en and zh-TW), never this product.
-  phone=$(podman exec woowtechbot sh -c 'grep -rhoE "\"devicesPage\.(add\.phoneLine|addFlow\.phoneLede)\":\"[^\"]*\"" /app/dist' | sort -u)
-  say "phone card:"
-  say "$phone"
-  grep -qF 'Scan a code with the MausBot phone app' <<<"$phone" || fail "en phone card does not name the MausBot phone app" || return 1
-  grep -qF '用 MausBot 手機 App 掃描 QR 碼' <<<"$phone" || fail "zh-TW phone card does not name the MausBot 手機 App" || return 1
-  if grep -qiE 'woowtechbot|\{app\}' <<<"$phone"; then fail "phone card names this product or keeps {app}" || return 1; fi
-  about_check "$VNEW" || return 1
-  podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
-  data_check "after upgrade" "$VNEW" || return 1
-  DETAIL="core $v ($HV_SRC), $ABOUT_DETAIL, phone card en/zh-TW name MausBot, editionVersion $edition, releases/feedback -> $repo, no MausBot account title, antigravity-check ok; $DETAIL"
-}
-
-# HA e94a8a8 (managed MCP startup): with no protected Odoo connection turned on (install defaults leave both Odoo
-# URLs empty), the 0.1.12-1 start logs that startup does not wait for the managed MCP sync, and the first start after
-# the upgrade is the one still running well past the old 60 s window: no automatic systemd restart, same container,
-# same main process start time, and no launcher exit in the log.
-s_startup_new() {
-  local want='no protected Odoo connection is turned on; startup does not wait' logs up n1 ts cid started i
-  for i in $(seq 1 90); do
-    started=$(podman inspect --format '{{.State.StartedAt}}' woowtechbot 2>/dev/null)
-    up=$(( $(date +%s) - $(date -d "${started% *}" +%s 2>/dev/null || echo "$UPG_EPOCH") ))
-    ((up >= 75)) && break
-    sleep 1
-  done
-  say "container up ${up}s (started $started)"
-  logs=$(podman logs woowtechbot 2>&1)
-  grep -qF "$want" <<<"$logs" || logs="$logs"$'\n'"$(journalctl --user -u woowtechbot.service --since "@$UPG_EPOCH" --no-pager 2>&1)"
-  say "managed MCP lines:"
-  grep -F 'managed MCP' <<<"$logs" || say "(none)"
-  grep -qF "$want" <<<"$logs" || fail "0.1.12-1 start did not log '$want'" || return 1
-  if grep -qE 'managed MCP: (the server was not ready within|gave up|failed to apply)' <<<"$logs"; then
-    fail "start log has a managed MCP timeout or failure" || return 1
-  fi
-  n1=$(systemctl --user show -p NRestarts --value woowtechbot.service 2>/dev/null)
-  ts=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service 2>/dev/null)
-  cid=$(podman inspect --format '{{.Id}}' woowtechbot 2>/dev/null)
-  say "NRestarts before upgrade ${UPG_NRESTARTS:-?}, now ${n1:-?}; main start ${UPG_MAINPID_TS:-?} -> ${ts:-?}; container ${UPG_CID:0:12} -> ${cid:0:12}"
-  [[ -n $n1 && ( $n1 == 0 || $n1 == "${UPG_NRESTARTS:-x}" ) ]] || fail "systemd restarted woowtechbot.service after the upgrade (NRestarts ${UPG_NRESTARTS:-?} -> $n1)" || return 1
-  [[ -n $ts && $ts == "$UPG_MAINPID_TS" ]] || fail "the service main process was started again after the upgrade" || return 1
-  [[ -n $cid && $cid == "$UPG_CID" ]] || fail "the container was replaced after the upgrade" || return 1
-  if journalctl --user -u woowtechbot.service --since "@$UPG_EPOCH" --no-pager 2>/dev/null | grep -F 'Scheduled restart job'; then
-    fail "the user journal shows an automatic restart of woowtechbot.service after the upgrade" || return 1
-  fi
-  systemctl --user is-active --quiet woowtechbot.service || fail "service not active" || return 1
-  [[ $(http "$BASE/api/health") == 200 ]] || fail "/api/health after ${up}s" || return 1
-  DETAIL="log '$want'; first start up ${up}s, NRestarts ${n1}, same container and main process since the upgrade"
-}
-
-# about_check REPO: the About dialog's version line names core 0.1.219. With WTB_ABOUT_CHECK (about-check.cjs) and
-# playwright on NODE_PATH it opens the page in headless Chromium, pairs, and opens About from the account menu, in
-# English and zh-TW. Without them (a VM with no browser) it only looks for the version in the page bundle.
-about_check() {
-  local repo=$1 loc out want ok
-  ABOUT_DETAIL=''
-  EDITION=$(cat "$repo/VERSION")
-  [[ $EDITION == 0.1.12-1 ]] || fail "About check: the checkout is $EDITION, want 0.1.12-1" || return 1
-  if podman exec woowtechbot sh -c 'grep -rlF "\"0.1.219\"" /app/dist --include=*.js' | head -3 | grep -q .; then
-    say "page bundle carries \"0.1.219\""
-  else
-    say "page bundle has no \"0.1.219\" literal"
-  fi
-  if [[ -z ${WTB_ABOUT_CHECK:-} || ! -f ${WTB_ABOUT_CHECK:-} ]]; then
-    ABOUT_DETAIL='About: no browser on this host, bundle only'
-    return 0
-  fi
-  for loc in en-US zh-TW; do
-    "$repo/scripts/pair.sh" browser --json >"$PRIV/about-code.json" || fail "About ($loc): no pairing code" || return 1
-    out=$(node "$WTB_ABOUT_CHECK" "$BASE" "$PRIV/about-code.json" "$OUT/logs/about-$loc.png" "$loc")
-    rm -f "$PRIV/about-code.json"
-    say "About ($loc): $out"
-    # Core rev3: the first line names this package's version with the core's (OMB_EDITION_VERSION from the image).
-    if [[ $loc == en-US ]]; then want="woowtechbot $EDITION (core OpenMausBot 0.1.219)"; else want="woowtechbot $EDITION（核心 OpenMausBot 0.1.219）"; fi
-    ok=$(python3 -I -c 'import json,sys
-try: d = json.loads(sys.argv[1])
-except Exception: print("no result"); sys.exit()
-t = d.get("text", "")
-links = {l.get("text"): l.get("href") for l in d.get("links", [])}
-lines = [x.strip() for x in t.split("\n") if x.strip()]
-if not d.get("opened_by"): print("About did not open: " + str(d.get("error", "")) + " " + json.dumps(d.get("names", []), ensure_ascii=False)[:600])
-elif d.get("title") != "woowtechbot": print("About title " + repr(d.get("title")))
-elif sys.argv[2] not in lines: print("About version line is not " + repr(sys.argv[2]) + ": " + repr(t[:300]))
-elif "OpenMausBot" not in t or "Apache License 2.0" not in t: print("About text lost the OpenMausBot / Apache notice: " + repr(t[:300]))
-elif links.get("GitHub") != sys.argv[3]: print("About GitHub link " + repr(links.get("GitHub")) + ", want " + sys.argv[3])
-elif links.get("OpenMausBot") != "https://github.com/milind-soni/OpenMausBot": print("About OpenMausBot link " + repr(links.get("OpenMausBot")))
-else: print("ok " + d["opened_by"] + "; GitHub -> " + links["GitHub"] + ", OpenMausBot -> " + links["OpenMausBot"])' "$out" "$want" "$PODMAN_REPO_WEB")
-    [[ $ok == ok* ]] || fail "About ($loc): $ok" || return 1
-    ABOUT_DETAIL="${ABOUT_DETAIL:+$ABOUT_DETAIL, }About $loc '$want' (${ok#ok })"
-  done
-  "$repo/scripts/pair.sh" cancel all >/dev/null 2>&1 || :
-}
-
-s_derivative() {
-  (cd "$VNEW" && tests/derivative-file-smokes.sh localhost/woowtechbot-podman:0.1.12-1 "$HA") || return 1
-  DETAIL="HA $HA_COMMIT file generation, delivery and create+rich smokes on 0.1.12-1"
-}
-
-s_backup_new() {
-  (cd "$VNEW" && scripts/backup.sh --dest "$B/plain-new") || fail "backup" || return 1
-  (cd "$VNEW" && scripts/restore.sh "$B/plain-new" --verify-only) || fail "--verify-only" || return 1
-  # A change after the backup must be gone after the restore; the marker must stay.
-  podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
-  (cd "$VNEW" && scripts/restore.sh "$B/plain-new" --yes) || fail "restore" || return 1
-  podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the restore" || return 1
-  [[ $(http "$BASE/api/health") == 200 ]] || fail "/api/health after the restore" || return 1
-  if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-backup file survived the restore" || return 1; fi
-  data_check "after 0.1.12-1 restore" "$VNEW" || return 1
-  DETAIL="backup, verify-only and full restore on 0.1.12-1; post-backup change rolled back; $DETAIL"
-}
-
-s_rollback() {
-  podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
-  (cd "$VOLD" && scripts/install.sh) || fail "install.sh of 0.1.8-1" || return 1
-  [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.8-1)" ]] || fail "running image is not 0.1.8-1 after the rollback" || return 1
-  if (cd "$VOLD" && scripts/restore.sh "$B/plain-new" --verify-only) >"$OUT/logs/rollback-refusal.txt" 2>&1; then
-    fail "0.1.8-1 accepted a 0.1.12-1 backup" || return 1
-  fi
-  grep -q 'backup uses' "$OUT/logs/rollback-refusal.txt" || fail "refusal of the 0.1.12-1 backup had another reason" || return 1
-  (cd "$VOLD" && scripts/restore.sh "$B/age-old" --identity "$PRIV/age-identity" --yes) || fail "restore of the pre-upgrade age backup" || return 1
-  podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the rollback restore" || return 1
-  get_health_version "$VOLD"
-  [[ -n $HV && $HV == "$VERSION_OLD" ]] || fail "core after rollback is '$HV' ($HV_SRC), want $VERSION_OLD" || return 1
-  if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-upgrade file survived the rollback restore" || return 1; fi
-  data_check "after rollback" "$VOLD" || return 1
-  DETAIL="0.1.8-1 reinstalled, 0.1.12-1 backup refused, pre-upgrade age backup restored, core $VERSION_OLD; $DETAIL"
-}
-
-s_smoke_rollback() { smoke "$VOLD"; }
-
-s_uninstall() {
-  local before after
-  before=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
-  (cd "$VOLD" && scripts/uninstall.sh --purge --yes) || return 1
-  after=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
-  ! podman volume exists woowtechbot-data || fail "data volume still there" || return 1
-  ! podman container exists woowtechbot || fail "container still there" || return 1
-  [[ ! -e $HOME/.config/woowtechbot ]] || fail "settings directory still there" || return 1
-  ! systemctl --user cat woowtechbot.service >/dev/null 2>&1 || fail "unit still installed" || return 1
-  ((after > before)) || fail "no final backup was written" || return 1
-  DETAIL="purged: units, volume, network, secrets, settings gone; final backup kept ($after in $BACKUP_ROOT)"
 }
 
 # ---- HA PR #62 (0.1.9 candidate): managed MCP pending record, owner decisions, clean-up without connections ----
@@ -627,103 +391,8 @@ wait_log() {
   return 1
 }
 
-# Turn the woow_prod connection on (fake URL) and check the pending record the add-on writes in the rootless /data.
-s_mcp_on() {
-  local ip entry st hostpath want_uid uid
-  [[ -n ${WTB_FAKE_ODOO_IP:-} ]] || fail "no fake Odoo endpoint on this runner (WTB_FAKE_ODOO_IP)" || return 1
-  ip=$(resolve_in_container "$FAKE_HOST")
-  [[ $ip == "$WTB_FAKE_ODOO_IP" ]] || fail "$FAKE_HOST resolves to '${ip:-nothing}' in the container, not the fake endpoint; connection not turned on" || return 1
-  [[ $(mcp_entry) == '{}' ]] || fail "managed entry already there before the connection: $(mcp_entry)" || return 1
-  printf '%s' "$FAKE_URL" | (cd "$VNEW" && scripts/secret.sh set woow-prod-odoo-mcp-url) || fail "secret.sh set" || return 1
-  RS_EPOCH=$(date +%s)
-  (cd "$VNEW" && scripts/install.sh) || fail "install.sh with the connection on" || return 1
-  wait_healthy 300 || fail "not healthy after install.sh" || return 1
-  ip=$(resolve_in_container "$FAKE_HOST")
-  if [[ $ip != "$WTB_FAKE_ODOO_IP" ]]; then
-    (cd "$VNEW" && scripts/secret.sh clear woow-prod-odoo-mcp-url && scripts/install.sh) >/dev/null 2>&1
-    fail "after install.sh $FAKE_HOST resolves to '${ip:-nothing}'; connection turned off again" || return 1
-  fi
-  wait_log "managed MCP: added $MANAGED_NAME" 240 || fail "no 'managed MCP: added $MANAGED_NAME' line" || return 1
-  entry=$(mcp_entry)
-  say "entry: $entry"
-  [[ $entry == "{\"url\":\"$MANAGED_URL\",\"enabled\":true}" ]] || fail "entry after the add is $entry" || return 1
-  st=$(pending_state)
-  say "pending record: $st"
-  [[ $st == 'maus maus 600 {"pending":[]} ' ]] || fail "pending record is '$st', want maus maus 600 {\"pending\":[]}" || return 1
-  podman exec -u maus woowtechbot sh -c 'test -w "$1" && test -w /data && test ! -e "$1.tmp"' sh "$PENDING" || fail "maus cannot write the pending record or /data, or a .tmp is left" || return 1
-  # The same file seen from the rootless host side: owned by maus's subordinate uid, not by the runner user or root.
-  want_uid=$(podman exec woowtechbot id -u maus)
-  hostpath=$(podman volume inspect --format '{{.Mountpoint}}' woowtechbot-data)/.woowtechbot-managed-mcp-pending.json
-  uid=$(podman unshare stat -c %u "$hostpath")
-  say "host side: $(stat -c '%u:%g %a' "$hostpath" 2>&1); inside the user namespace uid $uid (maus $want_uid)"
-  [[ $uid == "$want_uid" && $(stat -c %u "$hostpath") != "$(id -u)" && $(stat -c %u "$hostpath") != 0 ]] || fail "host-side owner of the pending record is wrong" || return 1
-  DETAIL="woow_prod on (fake endpoint $ip): entry added and enabled; $PENDING maus:maus 0600 {\"pending\":[]}, maus can write it and /data, host side subordinate uid (ns uid $uid); fake endpoint saw $(fake_hits) connection(s)"
-}
 
-# A half-added entry (created, never enabled) is finished on the next start, and the add-on clears its own record.
-s_mcp_pending_finish() {
-  local code entry st
-  code=$(mcp_call PATCH '{"enabled":false}')
-  [[ $code == 200 ]] || fail "owner API PATCH enabled:false answered $code" || return 1
-  podman exec -u maus woowtechbot sh -c 'umask 077; printf "%s\n" "{\"pending\":[\"$2\"]}" > "$1"' sh "$PENDING" "$MANAGED_NAME" || fail "could not write the pending record as maus" || return 1
-  say "before restart: entry $(mcp_entry); pending $(pending_state)"
-  restart_bot || fail "restart" || return 1
-  wait_log "managed MCP: enabled $MANAGED_NAME" 240 || fail "the next start did not enable the half-added entry" || return 1
-  entry=$(mcp_entry)
-  st=$(pending_state)
-  say "after restart: entry $entry; pending $st"
-  [[ $entry == "{\"url\":\"$MANAGED_URL\",\"enabled\":true}" ]] || fail "entry after the restart is $entry" || return 1
-  [[ $st == 'maus maus 600 {"pending":[]} ' ]] || fail "pending record after the finish is '$st'" || return 1
-  start_kept || return 1
-  DETAIL="disabled entry + pending record (written as maus) -> next start logs 'enabled $MANAGED_NAME', entry on, record cleared (maus 0600 {\"pending\":[]}); start kept ${START_UP}s, no restart"
-}
-
-# An entry the owner turns off stays off across a container restart (the record is empty, so it is an owner decision).
-s_mcp_owner_off() {
-  local code entry st
-  code=$(mcp_call PATCH '{"enabled":false}')
-  [[ $code == 200 ]] || fail "owner API PATCH enabled:false answered $code" || return 1
-  [[ $(mcp_entry) == "{\"url\":\"$MANAGED_URL\",\"enabled\":false}" ]] || fail "entry not off before the restart: $(mcp_entry)" || return 1
-  restart_bot || fail "restart" || return 1
-  start_kept || return 1
-  entry=$(mcp_entry)
-  st=$(pending_state)
-  say "after restart: entry $entry; pending $st"
-  [[ $entry == "{\"url\":\"$MANAGED_URL\",\"enabled\":false}" ]] || fail "the owner's off entry is now $entry" || return 1
-  if podman logs woowtechbot 2>&1 | grep -E "managed MCP: .*(enabled|updated|added) $MANAGED_NAME"; then fail "the start changed the owner's off entry" || return 1; fi
-  [[ $st == 'maus maus 600 {"pending":[]} ' ]] || fail "pending record is '$st'" || return 1
-  DETAIL="owner turned the entry off -> restart (start kept ${START_UP}s, no restart) -> still off, no change logged, record empty"
-}
-
-# No connection turned on: the normal clean-up, then a same-name server the add-on does not manage. 0.1.8 exited 1 on
-# it (restart loop); 0.1.9 only warns, keeps it and keeps running. Ends with the connection off and no entry.
-s_mcp_cleanup_no_conn() {
-  local code entry
-  (cd "$VNEW" && scripts/secret.sh clear woow-prod-odoo-mcp-url) || fail "secret.sh clear" || return 1
-  RS_EPOCH=$(date +%s)
-  (cd "$VNEW" && scripts/install.sh) || fail "install.sh with the connection off" || return 1
-  wait_healthy 300 || fail "not healthy after install.sh" || return 1
-  RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
-  RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
-  RS_CID=$(podman inspect --format '{{.Id}}' woowtechbot)
-  wait_log "managed MCP: removed $MANAGED_NAME" 240 || fail "the owner-off managed entry was not cleaned up with the connection off" || return 1
-  [[ $(mcp_entry) == '{}' ]] || fail "entry still there after the clean-up: $(mcp_entry)" || return 1
-  start_kept 'no protected Odoo connection is turned on; startup does not wait' || return 1
-  local first="clean-up 'removed $MANAGED_NAME', start kept ${START_UP}s"
-  code=$(mcp_call POST "{\"name\":\"$MANAGED_NAME\",\"type\":\"http\",\"url\":\"http://127.0.0.1:9/mcp\",\"headers\":{},\"enabled\":false,\"resultBudget\":16000,\"apps\":true}")
-  [[ $code == 201 ]] || fail "owner API POST of the foreign same-name server answered $code" || return 1
-  say "foreign entry: $(mcp_entry)"
-  restart_bot || fail "restart with the foreign entry" || return 1
-  wait_log 'could not remove a protected Odoo connection left from an earlier setting' 240 || fail "no clean-up deferred warning" || return 1
-  start_kept 'the add-on keeps running, keeps that entry' || return 1
-  entry=$(mcp_entry)
-  [[ $entry == '{"url":"http://127.0.0.1:9/mcp","enabled":false}' ]] || fail "foreign entry after the start is $entry" || return 1
-  code=$(mcp_call DELETE)
-  [[ $code == 200 && $(mcp_entry) == '{}' ]] || fail "could not remove the foreign test entry ($code)" || return 1
-  DETAIL="connection off: $first; foreign same-name server -> warning 'keeps running, keeps that entry', start kept ${START_UP}s, no restart, entry untouched (test entry removed after); fake endpoint saw $(fake_hits) connection(s) in all"
-}
-
-# ---- 0.1.9 (every setting optional): feature status file, start with every setting empty --------------------------
+FEATURE_STATUS=/data/.woowtechbot-feature-status.json
 FEATURE_STATUS=/data/.woowtechbot-feature-status.json
 ENV_FILE=$HOME/.config/woowtechbot/woowtechbot.env
 # feature_status: "schema source features..." of the status file, or an error line.
@@ -736,53 +405,416 @@ if not isinstance(f, list): print("no features list"); sys.exit(1)
 print(d.get("schema"), d.get("source"), " ".join(sorted("%s:%s:%s" % (x.get("name"), x.get("enabled"), x.get("reason")) for x in f)) or "(none)")'
 }
 
-# After the upgrade: the 0.1.9 entry wrote the status file (it did not exist under 0.1.8-1).
-s_feature_status_new() {
-  local st
-  podman exec woowtechbot test -f "$FEATURE_STATUS" || fail "$FEATURE_STATUS missing after the upgrade" || return 1
-  say "$(podman exec woowtechbot stat -c '%U:%G %a %s bytes' "$FEATURE_STATUS")"
-  st=$(feature_status) || fail "status file: $st" || return 1
-  say "status: $st"
-  [[ ${st%% *} == woowtechbot-feature-status-v1 ]] || fail "status schema '${st%% *}', want woowtechbot-feature-status-v1" || return 1
-  [[ $(cut -d' ' -f2 <<<"$st") == podman-entry ]] || fail "status source '$(cut -d' ' -f2 <<<"$st")', want podman-entry" || return 1
-  if podman exec woowtechbot grep -qiE 'https?://|password|token|secret' "$FEATURE_STATUS"; then fail "status file carries a value" || return 1; fi
-  DETAIL="$FEATURE_STATUS present after the upgrade: schema $(cut -d' ' -f1 <<<"$st"), source $(cut -d' ' -f2 <<<"$st"), features $(cut -d' ' -f3- <<<"$st"); no values"
+
+OLD_IMAGE='' NEW_IMAGE='' START_UP=''
+
+s_clone() {
+  git clone -q "$REPO_URL" "$VOLD" || return 1
+  git -C "$VOLD" fetch -q origin "$MAIN_REF" 2>/dev/null || :
+  git -C "$VOLD" checkout -q --detach "$MAIN_REF" || return 1
+  git clone -q "$REPO_URL" "$VNEW" || return 1
+  git -C "$VNEW" fetch -q origin "$TRIAL_REF" 2>/dev/null || :
+  git -C "$VNEW" checkout -q --detach "$TRIAL_REF" || return 1
+  read -r CONFIG_ID HA_COMMIT RUN_ID HA_VERSION < <(python3 -I -c '
+import json,sys; d=json.load(open(sys.argv[1]))
+print(d["config"], d["commit"], d["run"], d["release"])' "$VNEW/config/ha-base.json") || return 1
+  [[ $CONFIG_ID =~ ^sha256:[0-9a-f]{64}$ && $HA_COMMIT =~ ^[0-9a-f]{40}$ && $RUN_ID =~ ^[0-9]+$ ]] \
+    || fail "bad config/ha-base.json" || return 1
+  [[ $HA_VERSION == 0.1.12 ]] || fail "the trim pins HA $HA_VERSION, want 0.1.12 (pins wait for HA 0.1.14)" || return 1
+  cmp -s "$VOLD/config/ha-base.json" "$VNEW/config/ha-base.json" || fail "the trim changed config/ha-base.json" || return 1
+  cmp -s "$VOLD/config/core.lock.json" "$VNEW/config/core.lock.json" || fail "the trim changed config/core.lock.json" || return 1
+  NEW_BASE=$CONFIG_ID
+  git clone -q --filter=blob:none --no-checkout "$HA_REPO_URL" "$HA" || return 1
+  git -C "$HA" fetch -q origin "$HA_COMMIT" 2>/dev/null || :
+  git -C "$HA" checkout -q --detach "$HA_COMMIT" || return 1
+  [[ $(cat "$VOLD/VERSION") == 0.1.12-1 && $(cat "$VNEW/VERSION") == 0.1.12-1 ]] \
+    || fail "VERSION: old $(cat "$VOLD/VERSION"), trim $(cat "$VNEW/VERSION")" || return 1
+  cmp -s "$VNEW/config/core.lock.json" "$HA/core.lock.json" || fail "Podman core lock differs from HA $HA_COMMIT" || return 1
+  if grep -qE 'WTB_(SIGNIN|LLM_GW|ANDROID_PUSH)' "$VNEW/config/settings.json"; then
+    fail "the trim's settings page still offers a removed setting" || return 1
+  fi
+  if grep -vE '^[[:space:]]*#' "$VNEW/config/woowtechbot.env.example" | grep -qE 'WTB_(SIGNIN|LLM_GW|ANDROID_PUSH)'; then
+    fail "the trim's env example still sets a removed setting" || return 1
+  fi
+  DETAIL="0.1.12-1 $(git -C "$VOLD" rev-parse --short HEAD), trim $(git -C "$VNEW" rev-parse --short HEAD), HA $(git -C "$HA" rev-parse --short HEAD) (0.1.12, config ${CONFIG_ID:7:12}); same pins and core lock"
 }
 
-# Every setting in the upgraded env file emptied (KEY=), install.sh of 0.1.12-1, and the bot still starts and stays up.
-# The env file is put back afterwards for the rollback to 0.1.8-1 (which still needs its settings).
-s_empty_settings_new() {
-  local rc=0 n st
-  cp -p "$ENV_FILE" "$PRIV/env-before-empty" || return 1
-  sed -E 's/^([A-Z][A-Z0-9_]*)=.*/\1=/' "$PRIV/env-before-empty" >"$ENV_FILE" || return 1
-  n=$(grep -cE '^[A-Z][A-Z0-9_]*=$' "$ENV_FILE")
-  ! grep -qE '^[A-Z][A-Z0-9_]*=.+' "$ENV_FILE" || fail "env file still has a value" || rc=1
-  say "env file: $n settings, all empty"
-  if ((rc == 0)); then
-    RS_EPOCH=$(date +%s)
-    (cd "$VNEW" && timeout 3600 scripts/install.sh) || fail "install.sh of 0.1.12-1 with every setting empty" || rc=1
-  fi
-  if ((rc == 0)); then
-    set_base
-    wait_healthy 300 || fail "not healthy 300 s after install.sh with every setting empty" || rc=1
-  fi
-  if ((rc == 0)); then
-    RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
-    RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
-    RS_CID=$(podman inspect --format '{{.Id}}' woowtechbot)
-    [[ $(running_image) == "$(image_id localhost/woowtechbot-podman:0.1.12-1)" ]] || fail "running image is not 0.1.12-1" || rc=1
-    start_kept || rc=1
-    st=$(feature_status) || fail "status file after the empty start: $st" || rc=1
-    say "status: $st"
-    [[ ${st%% *} == woowtechbot-feature-status-v1 ]] || fail "status schema '${st%% *}' after the empty start" || rc=1
-    data_check "after the empty-settings start" "$VNEW" || rc=1
-  fi
-  podman logs woowtechbot 2>&1 | grep -E '^woowtechbot: |未啟用|使用預設值|settings' | tail -20 || :
-  # Put the settings back (the rollback uses them); 0.1.8-1's install.sh recreates the units from them.
-  cp -p "$PRIV/env-before-empty" "$ENV_FILE" && rm -f "$PRIV/env-before-empty"
+s_install_old() {
+  (cd "$VOLD" && scripts/install.sh --accept-defaults) || return 1
   set_base
-  ((rc == 0)) || return 1
-  DETAIL="$n settings all empty -> install.sh 0.1.12-1 exit 0, healthy, start kept ${START_UP}s (NRestarts $RS_NRESTARTS), status $st; $DETAIL; env file put back"
+  OLD_IMAGE=$(image_id localhost/woowtechbot-podman:0.1.12-1)
+  [[ -n $OLD_IMAGE && $(running_image) == "$OLD_IMAGE" ]] || fail "running image is not 0.1.12-1" || return 1
+  get_health_version "$VOLD"
+  [[ $HV == 0.1.219 ]] || fail "installed 0.1.12-1 but core is '$HV' ($HV_SRC)" || return 1
+  DETAIL="installed 0.1.12-1 (9b21e7e), core $HV ($HV_SRC), image ${OLD_IMAGE:0:12}"
+}
+
+# ---- the twelve removed settings, filled with fake values ---------------------------------------
+FAKE_RELAY_URL=https://signin-relay.vmtest.invalid/v1/send
+FAKE_ACCESS_ID=vmtestaccessid0123456789.access
+FAKE_LLM_UPSTREAM=https://llm.vmtest.invalid/v1
+FAKE_MAX_TOKENS=12345
+FAKE_PUSH_URL=https://push.vmtest.invalid/v1/android-push
+ENV_FILE=$HOME/.config/woowtechbot/woowtechbot.env
+OLD_ENV_KEYS=(WTB_SIGNIN_RELAY_URL WTB_SIGNIN_ACCESS_CLIENT_ID WTB_LLM_GW_ENABLED WTB_LLM_GW_UPSTREAM WTB_LLM_GW_MAX_TOKENS
+  WTB_ANDROID_PUSH_ENABLED WTB_ANDROID_PUSH_RELAY_URL)
+OLD_SECRETS=(signin-relay-token signin-access-client-secret apporo-odoo-mcp-url woow-prod-odoo-mcp-url android-push-credential)
+REMOVED_FEATURES='signin_relay|cloudflare_access|llm_gw|llm_gw_max_tokens|android_push|apporo_odoo_mcp|woow_prod_odoo_mcp'
+
+# set_env KEY VALUE: replace or append KEY=VALUE in the env file (keeps its mode).
+set_env() {
+  python3 -I -c '
+import os, sys
+path, key, value = sys.argv[1:]
+lines = open(path, encoding="utf-8").read().splitlines()
+out, done = [], False
+for line in lines:
+    if line.split("=", 1)[0] == key:
+        if not done:
+            out.append(key + "=" + value); done = True
+    else:
+        out.append(line)
+if not done:
+    out.append(key + "=" + value)
+mode = os.stat(path).st_mode & 0o777
+open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+os.chmod(path, mode)' "$ENV_FILE" "$1" "$2"
+}
+
+# The fake secret values: random per run, kept in $PRIV only, never printed.
+make_fake_secrets() {
+  python3 -I -c '
+import os, secrets, sys, uuid
+d, host = sys.argv[1:]
+os.makedirs(d, mode=0o700, exist_ok=True)
+key = "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") for _ in range(43))
+vals = {
+  "signin-relay-token": "wtbha1.%s.%s" % (uuid.uuid4(), key),
+  "signin-access-client-secret": "vmtest-secret-" + secrets.token_hex(16),
+  "apporo-odoo-mcp-url": "https://apun-mcp-odoo.woowtech.io/private_vmtest%s/mcp" % secrets.token_hex(4),
+  "woow-prod-odoo-mcp-url": "https://%s/private_vmtest%s/mcp" % (host, secrets.token_hex(4)),
+  "android-push-credential": secrets.token_urlsafe(48)[:64],
+}
+for k, v in vals.items():
+    with open(os.path.join(d, k), "w") as f:
+        f.write(v)' "$PRIV/fake" "$FAKE_HOST"
+}
+
+# leak_check WHERE FILE: none of the fake values (env or secret) is in FILE.
+leak_check() {
+  local v hit=''
+  for v in "$FAKE_RELAY_URL" "$FAKE_ACCESS_ID" "$FAKE_LLM_UPSTREAM" "$FAKE_PUSH_URL" "=$FAKE_MAX_TOKENS" "\"$FAKE_MAX_TOKENS\""; do
+    grep -qF -- "$v" "$2" && hit="$hit ${v:0:14}..."
+  done
+  for v in "$PRIV"/fake/*; do grep -qF -- "$(cat "$v")" "$2" && hit="$hit $(basename "$v")"; done
+  [[ -z $hit ]] || fail "$1 carries a fake value:$hit" || return 1
+}
+
+# app_inside: what the container shows (names only, never values) as one JSON line. The app process is read as maus
+# (its own user: no ptrace capability needed); options.json and /run/secrets are read as root.
+app_inside() {
+  local proc opts secs
+  proc=$(podman exec -i --user maus woowtechbot node - <<'NODE'
+const fs = require('node:fs');
+const procs = script => fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).filter(p => {
+  try { return fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0').includes(script); } catch { return false; }
+});
+const apps = procs('/app/dist-server/server-launcher.js');
+let env = [];
+try { env = apps.length ? fs.readFileSync(`/proc/${apps[0]}/environ`, 'utf8').split('\0') : []; } catch {}
+const listening = port => ['/proc/net/tcp', '/proc/net/tcp6'].flatMap(file => {
+  try { return fs.readFileSync(file, 'utf8').trim().split('\n').slice(1).map(l => l.trim().split(/\s+/)); } catch { return []; }
+}).some(f => f[1] && f[1].endsWith(':' + port.toString(16).toUpperCase().padStart(4, '0')) && f[3] === '0A');
+const val = name => (env.find(e => e.startsWith(name + '=')) || '').slice(name.length + 1);
+console.log(JSON.stringify({
+  apps: apps.length, env_read: env.length > 0,
+  max_tokens: val('OMB_OPENAI_COMPAT_MAX_TOKENS'),
+  wtb_env: env.filter(e => /^(WTB_|WOOW_WTB_)/.test(e)).map(e => e.split('=')[0]),
+  relay_env: env.filter(e => /^(OMB_SIGNIN_RELAY|OMB_SIGNIN_ACCESS|WOOWTECH_ANDROID_PUSH_(RELAY|CREDENTIAL))/.test(e) && !/=$/.test(e)).map(e => e.split('=')[0]),
+  android_push: val('WOOWTECH_ANDROID_PUSH'),
+  llm_gw: procs('/opt/omb-addon/llm-gw.mjs').length,
+  listen: { 8092: listening(8092), 8093: listening(8093), 8094: listening(8094) },
+}));
+NODE
+)
+  opts=$(podman exec woowtechbot cat /data/options.json 2>/dev/null | python3 -I -c 'import json,sys
+try: print(json.dumps(sorted(json.load(sys.stdin))))
+except Exception: print("[\"unreadable\"]")')
+  secs=$(podman exec woowtechbot sh -c 'ls -A /run/secrets 2>/dev/null' | grep '^woowtechbot-' | python3 -I -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
+  python3 -I -c 'import json,sys
+d = json.loads(sys.argv[1] or "{}"); d["option_keys"] = json.loads(sys.argv[2]); d["secrets"] = json.loads(sys.argv[3])
+print(json.dumps(d))' "$proc" "$opts" "$secs"
+}
+
+s_fill_old_keys() {
+  local s ip
+  [[ -n ${WTB_FAKE_ODOO_IP:-} ]] || fail "no fake Odoo endpoint on this runner (WTB_FAKE_ODOO_IP)" || return 1
+  ip=$(resolve_in_container "$FAKE_HOST")
+  [[ $ip == "$WTB_FAKE_ODOO_IP" ]] || fail "$FAKE_HOST resolves to '${ip:-nothing}' in the container, not the fake endpoint" || return 1
+  make_fake_secrets || fail "could not make the fake values" || return 1
+  set_env WTB_SIGNIN_RELAY_URL "$FAKE_RELAY_URL" && set_env WTB_SIGNIN_ACCESS_CLIENT_ID "$FAKE_ACCESS_ID" \
+    && set_env WTB_LLM_GW_ENABLED true && set_env WTB_LLM_GW_UPSTREAM "$FAKE_LLM_UPSTREAM" \
+    && set_env WTB_LLM_GW_MAX_TOKENS "$FAKE_MAX_TOKENS" && set_env WTB_ANDROID_PUSH_ENABLED true \
+    && set_env WTB_ANDROID_PUSH_RELAY_URL "$FAKE_PUSH_URL" || fail "could not write the env file" || return 1
+  for s in "${OLD_SECRETS[@]}"; do
+    (cd "$VOLD" && scripts/secret.sh set "$s" <"$PRIV/fake/$s") || fail "0.1.12-1 secret.sh set $s" || return 1
+  done
+  (cd "$VOLD" && scripts/secret.sh list)
+  RS_EPOCH=$(date +%s)
+  if ! (cd "$VOLD" && scripts/install.sh) >"$OUT/logs/old-install-filled.txt" 2>&1; then
+    tail -30 "$OUT/logs/old-install-filled.txt"
+    fail "0.1.12-1 install.sh with the old keys filled" || return 1
+  fi
+  set_base
+  wait_healthy 300 || fail "0.1.12-1 not healthy with the old keys filled" || return 1
+  DETAIL="7 env keys + 5 secrets filled with fake values; 0.1.12-1 install.sh exit 0, healthy"
+}
+
+# Evidence that 0.1.12-1 really used the old keys (so the later "ignored" checks mean something).
+s_old_keys_in_use() {
+  local st inside
+  wait_log "managed MCP: added $MANAGED_NAME" 240 || say "(no 'managed MCP: added $MANAGED_NAME' line in 240 s)"
+  st=$(feature_status) || st="status: $st"
+  inside=$(app_inside)
+  say "0.1.12-1 status: $st"
+  say "0.1.12-1 inside: $inside"
+  # 0.1.12-1 really used them: ceiling 12345, the gateway and both Odoo gateways listen, push is on, secrets mounted.
+  local bad
+  bad=$(python3 -I -c 'import json,sys
+d = json.loads(sys.argv[1])
+bad = []
+if d["max_tokens"] != "12345": bad.append("max tokens " + repr(d["max_tokens"]))
+if not d["listen"]["8092"]: bad.append("no llm-gw on 8092")
+if not (d["listen"]["8093"] and d["listen"]["8094"]): bad.append("Odoo gateways " + json.dumps(d["listen"]))
+if d["android_push"] != "1": bad.append("android push " + repr(d["android_push"]))
+if len(d["secrets"]) != 5: bad.append("%d secrets mounted" % len(d["secrets"]))
+print("; ".join(bad))' "$inside" 2>&1)
+  [[ -z $bad ]] || fail "0.1.12-1 did not take every old setting: $bad" || return 1
+  DETAIL="0.1.12-1 used them: output ceiling 12345, llm-gw on 8092, Odoo gateways 8093/8094, Android push 1, 5 secrets mounted"
+}
+
+s_smoke_old() { smoke "$VOLD"; }
+
+s_marker() {
+  MARKER=vmtest-$(python3 -I -c 'import secrets; print(secrets.token_hex(6))')
+  podman exec woowtechbot sh -c 'umask 077; printf "%s" "$1" > /data/vm-test-marker.txt' sh "$MARKER" || return 1
+  [[ $(marker_file) == "$MARKER" ]] || fail "marker file not written" || return 1
+  api_login "$VOLD" || fail "could not pair a session for the marker bot" || return 1
+  local resp code
+  resp=$(api -w '\n%{http_code}' --data "{\"name\":\"$MARKER\"}" "$BASE/api/bots")
+  code=${resp##*$'\n'}
+  api_logout "$VOLD"
+  say "POST /api/bots answered $code"
+  if [[ $code == 200 || $code == 201 ]]; then bot_listed "$VOLD" && BOT_FOUND=yes; fi
+  [[ $BOT_FOUND == yes ]] || fail "marker bot not created (POST /api/bots $code)" || return 1
+  DETAIL="marker $MARKER: bot and file in the data volume"
+}
+
+# An encrypted 0.1.12-1 backup: it carries the five old secrets (restored later by the trim).
+s_backup_old() {
+  age-keygen -o "$PRIV/age-identity" >/dev/null 2>&1 || return 1
+  chmod 600 "$PRIV/age-identity"
+  (cd "$VOLD" && scripts/backup.sh --dest "$B/age-old" --age-recipient "$(age-keygen -y "$PRIV/age-identity")") || fail "age backup" || return 1
+  (cd "$VOLD" && scripts/restore.sh "$B/age-old" --verify-only --identity "$PRIV/age-identity") || fail "age --verify-only" || return 1
+  systemctl --user is-active --quiet woowtechbot.service || fail "bot not running again after the backup" || return 1
+  DETAIL="0.1.12-1 age backup (with the 5 old secrets) made and verified"
+}
+
+s_upgrade() {
+  local rc k miss=''
+  UPG_EPOCH=$(date +%s)
+  (cd "$VNEW" && scripts/install.sh) >"$OUT/logs/trim-install.txt" 2>&1
+  rc=$?
+  cat "$OUT/logs/trim-install.txt"
+  ((rc == 0)) || fail "install.sh of the trim exit $rc" || return 1
+  set_base
+  wait_healthy 300 || fail "not healthy 300 s after the upgrade" || return 1
+  NEW_IMAGE=$(image_id localhost/woowtechbot-podman:0.1.12-1)
+  [[ -n $NEW_IMAGE && $NEW_IMAGE != "$OLD_IMAGE" ]] || fail "the trim did not build a new image" || return 1
+  [[ $(running_image) == "$NEW_IMAGE" ]] || fail "running image is not the trim's" || return 1
+  [[ $(podman image inspect --format '{{index .Config.Labels "io.woowtech.base-image"}}' "$NEW_IMAGE") == "$NEW_BASE" ]] \
+    || fail "the trim image is not built on the HA 0.1.12 base" || return 1
+  grep -qF '0.1.14-1' "$OUT/logs/trim-install.txt" || fail "install.sh did not name the removed settings" || return 1
+  for k in "${OLD_ENV_KEYS[@]}"; do grep -qF "$k" "$OUT/logs/trim-install.txt" || miss="$miss $k"; done
+  [[ -z $miss ]] || fail "install.sh did not name:$miss" || return 1
+  grep -qF 'secret.sh clear' "$OUT/logs/trim-install.txt" || fail "install.sh did not point at secret.sh clear for the leftover secrets" || return 1
+  leak_check "install.sh output" "$OUT/logs/trim-install.txt" || return 1
+  DETAIL="upgraded to the trim (image ${NEW_IMAGE:0:12}, base HA 0.1.12); install.sh named the 7 removed keys and the leftover secrets, no value"
+}
+
+s_old_keys_ignored() {
+  local logs inside st k miss='' bad
+  wait_log '0.1.14-1' 120 || fail "no 'removed in 0.1.14-1' line in the container log" || return 1
+  logs=$OUT/logs/trim-container.txt
+  podman logs woowtechbot >"$logs" 2>&1
+  grep -F '0.1.14-1' "$logs"
+  for k in "${OLD_ENV_KEYS[@]}"; do grep -F '0.1.14-1' "$logs" | grep -qF "$k" || miss="$miss $k"; done
+  [[ -z $miss ]] || fail "the removed-settings line does not name:$miss" || return 1
+  leak_check "container log" "$logs" || return 1
+  inside=$(app_inside)
+  say "trim inside: $inside"
+  bad=$(python3 -I -c 'import json,sys
+d = json.loads(sys.argv[1])
+removed = {"signin_relay_url","signin_relay_token","signin_access_client_id","signin_access_client_secret","llm_gw_enabled",
+           "llm_gw_upstream","llm_gw_max_tokens","android_push_enabled","android_push_relay_url","android_push_credential",
+           "apporo_odoo_mcp_url","woow_prod_odoo_mcp_url"}
+bad = []
+if d["apps"] != 1: bad.append("app processes %d" % d["apps"])
+if d["max_tokens"] != "32000": bad.append("output ceiling " + repr(d["max_tokens"]))
+if d["wtb_env"]: bad.append("WTB_ in app env: " + ",".join(d["wtb_env"]))
+if d["relay_env"]: bad.append("relay/push env in app: " + ",".join(d["relay_env"]))
+if d["android_push"] not in ("", "0"): bad.append("android push " + repr(d["android_push"]))
+if d["llm_gw"]: bad.append("llm-gw runs")
+if any(d["listen"].values()): bad.append("listening " + json.dumps(d["listen"]))
+kept = removed & set(d["option_keys"])
+if kept: bad.append("options keep " + ",".join(sorted(kept)))
+if d["secrets"]: bad.append("secrets mounted " + ",".join(d["secrets"]))
+print("; ".join(bad))' "$inside" 2>&1)
+  [[ -z $bad ]] || fail "old keys still in effect: $bad" || return 1
+  podman exec woowtechbot cat /data/options.json >"$PRIV/options.json" 2>/dev/null
+  leak_check "options.json" "$PRIV/options.json" || return 1
+  rm -f "$PRIV/options.json"
+  if podman inspect woowtechbot | grep -qE '"woowtechbot-(signin|apporo|woow-prod|android)'; then fail "container still references an old secret" || return 1; fi
+  st=$(feature_status) || fail "status file: $st" || return 1
+  say "status: $st"
+  if grep -qE "(^| )($REMOVED_FEATURES):" <<<"$st"; then fail "status still lists a removed feature" || return 1; fi
+  podman exec woowtechbot cat "$FEATURE_STATUS" >"$PRIV/status.json"
+  leak_check "feature status file" "$PRIV/status.json" || return 1
+  rm -f "$PRIV/status.json"
+  # The managed Odoo entry the 0.1.12-1 connection added is cleaned up now that no connection can be turned on.
+  wait_log "managed MCP: removed $MANAGED_NAME" 240 || say "(no 'managed MCP: removed $MANAGED_NAME' line)"
+  [[ $(mcp_entry) == '{}' ]] || fail "managed entry still there: $(mcp_entry)" || return 1
+  DETAIL="log names all 7 removed keys, no value; app: ceiling 32000, no WTB_/relay/push variable, no llm-gw, nothing on 8092/8093/8094, options.json without removed keys, no secret mounted; status without removed features; managed $MANAGED_NAME gone"
+}
+
+s_startup_kept() {
+  RS_NRESTARTS=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+  RS_TS=$(systemctl --user show -p ExecMainStartTimestampMonotonic --value woowtechbot.service)
+  RS_CID=$(podman inspect --format '{{.Id}}' woowtechbot)
+  RS_EPOCH=$UPG_EPOCH
+  start_kept 'no protected Odoo connection is turned on; startup does not wait' || return 1
+  [[ $(http "$BASE/api/health") == 200 ]] || fail "/api/health" || return 1
+  DETAIL="first start after the upgrade kept ${START_UP}s, no restart, 'no protected Odoo connection' logged"
+}
+
+s_secrets_leftover() {
+  local out s n0 n1
+  out=$(cd "$VNEW" && scripts/secret.sh list 2>&1)
+  say "$out"
+  for s in "${OLD_SECRETS[@]}"; do grep -qE "^unused +$s( |$)" <<<"$out" || fail "secret.sh list does not show '$s' as unused" || return 1; done
+  if (cd "$VNEW" && scripts/secret.sh set signin-relay-token <"$PRIV/fake/signin-relay-token") >"$OUT/logs/set-refused.txt" 2>&1; then
+    fail "secret.sh set of a removed secret was accepted" || return 1
+  fi
+  cat "$OUT/logs/set-refused.txt"
+  n0=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+  (cd "$VNEW" && scripts/secret.sh clear android-push-credential) || fail "secret.sh clear android-push-credential" || return 1
+  ! podman secret exists woowtechbot-android-push-credential || fail "android-push-credential still there after clear" || return 1
+  n1=$(systemctl --user show -p NRestarts --value woowtechbot.service)
+  { systemctl --user is-active --quiet woowtechbot.service && [[ $n0 == "$n1" ]]; } || fail "the bot restarted or stopped on the clear" || return 1
+  for s in signin-relay-token signin-access-client-secret apporo-odoo-mcp-url woow-prod-odoo-mcp-url; do
+    podman secret exists "woowtechbot-$s" || fail "$s was deleted without being asked" || return 1
+  done
+  DETAIL="list shows the 5 leftover secrets as unused; set refused; clear removed android-push-credential without a restart; the other 4 kept (never auto-deleted)"
+}
+
+# The Cockpit settings page runs scripts/settings.py (get / apply) as the owner; the first admin card runs mail-settings.py.
+s_settings_page() {
+  local out names k i
+  out=$(cd "$VNEW" && python3 -I scripts/settings.py get 2>&1)
+  printf '%s\n' "$out" | tail -1 >"$PRIV/get.json"
+  names=$(python3 -I -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+if not d.get("ok"):
+    print("NOT-OK " + str(d.get("code")) + " " + str(d.get("error"))); sys.exit(1)
+acc = set()
+def walk(v):
+    if isinstance(v, dict):
+        if isinstance(v.get("key"), str) and ("value" in v or "type" in v): acc.add(v["key"])
+        for x in v.values(): walk(x)
+    elif isinstance(v, list):
+        for x in v: walk(x)
+walk(d)
+print(" ".join(sorted(acc)))' "$PRIV/get.json" 2>&1) || fail "settings.py get: $names" || return 1
+  say "settings page fields: $names"
+  [[ $names == "public_url published_url server_name timezone turns_max_running" ]] || fail "settings page fields are '$names'" || return 1
+  if grep -qiE 'signin|llm_gw|android|odoo_mcp|relay' "$PRIV/get.json"; then fail "settings page still mentions a removed setting" || return 1; fi
+  leak_check "settings page answer" "$PRIV/get.json" || return 1
+  rm -f "$PRIV/get.json"
+  # A kept field saved through the page: apply schedules install.sh in a transient unit; wait for it and read back.
+  RS_EPOCH=$(date +%s)
+  out=$(cd "$VNEW" && printf '%s' '{"set": {"server_name": "vmtest-trim"}, "confirm": []}' | python3 -I scripts/settings.py apply 2>&1)
+  say "apply: $(tail -1 <<<"$out")"
+  python3 -I -c 'import json,sys; d=json.loads(sys.argv[1].strip().splitlines()[-1]); sys.exit(0 if d.get("ok") else 1)' "$out" \
+    || fail "settings.py apply server_name: $(tail -1 <<<"$out")" || return 1
+  sleep 3
+  for i in $(seq 1 900); do
+    systemctl --user is-active --quiet woowtechbot-settings-apply.service 2>/dev/null || break
+    sleep 1
+  done
+  journalctl --user -u woowtechbot-settings-apply.service --since "@$RS_EPOCH" --no-pager 2>&1 | tail -20
+  grep -qx 'WTB_SERVER_NAME=vmtest-trim' "$ENV_FILE" || fail "server_name was not saved to the env file" || return 1
+  wait_healthy 300 || fail "not healthy after the settings apply" || return 1
+  out=$(cd "$VNEW" && python3 -I scripts/settings.py get 2>&1 | tail -1)
+  grep -qF 'vmtest-trim' <<<"$out" || fail "settings page does not read back server_name" || return 1
+  for k in "${OLD_ENV_KEYS[@]}"; do grep -q "^$k=" "$ENV_FILE" || say "note: $k no longer in the env file"; done
+  # First administrator card: read, the old 3-key payload refused, the 1-key payload saved (old relay line kept).
+  out=$(cd "$VNEW" && python3 -I cockpit/mail-settings.py read)
+  say "first admin read keys: $(python3 -I -c 'import json,sys; print(sorted(json.loads(sys.argv[1])))' "$out" 2>&1)"
+  python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if set(d) == {"firstAdminEmail"} else 1)' "$out" \
+    || fail "mail-settings.py read does not answer firstAdminEmail only" || return 1
+  if printf '%s' '{"firstAdminEmail":"","relayUrl":"https://x.invalid/","token":""}' | (cd "$VNEW" && python3 -I cockpit/mail-settings.py validate) >/dev/null 2>&1; then
+    fail "the old relay payload passed validation" || return 1
+  fi
+  printf '%s' '{"firstAdminEmail":"owner@vmtest.invalid"}' | (cd "$VNEW" && python3 -I cockpit/mail-settings.py save) >/dev/null || fail "mail-settings.py save" || return 1
+  { grep -qx 'WTB_FIRST_ADMIN_EMAIL=owner@vmtest.invalid' "$ENV_FILE" && grep -q '^WTB_SIGNIN_RELAY_URL=' "$ENV_FILE"; } || fail "first admin save lost a line" || return 1
+  DETAIL="settings.py get: 5 fields ($names), no removed setting, no value; apply server_name -> saved, healthy, read back; first admin card read/save ok, old relay payload refused"
+}
+
+s_checks_new() {
+  get_health_version "$VNEW"
+  [[ $HV == 0.1.219 ]] || fail "/api/health version '$HV' ($HV_SRC)" || return 1
+  data_check "after upgrade" "$VNEW" || return 1
+  podman exec -u maus woowtechbot node /opt/woowtechbot-podman/antigravity-check.cjs || fail "antigravity-check" || return 1
+  DETAIL="core $HV ($HV_SRC), antigravity-check ok; $DETAIL"
+}
+
+s_smoke_new() { smoke "$VNEW"; }
+
+# The 0.1.12-1 encrypted backup (with the old secrets) still verifies and restores on the trim.
+s_restore_old_backup() {
+  local rc inside
+  podman exec woowtechbot sh -c 'printf after > /data/vm-test-after-backup.txt' || return 1
+  (cd "$VNEW" && scripts/restore.sh "$B/age-old" --verify-only --identity "$PRIV/age-identity") || fail "trim --verify-only of the 0.1.12-1 backup" || return 1
+  (cd "$VNEW" && scripts/restore.sh "$B/age-old" --identity "$PRIV/age-identity" --with-secrets --yes) >"$OUT/logs/restore-old.txt" 2>&1
+  rc=$?
+  cat "$OUT/logs/restore-old.txt"
+  ((rc == 0)) || fail "trim restore --with-secrets of the 0.1.12-1 backup exit $rc" || return 1
+  leak_check "restore output" "$OUT/logs/restore-old.txt" || return 1
+  podman healthcheck run woowtechbot >/dev/null || fail "not healthy after the restore" || return 1
+  wait_healthy 300 || fail "/api/health after the restore" || return 1
+  if podman exec woowtechbot test -e /data/vm-test-after-backup.txt; then fail "post-backup file survived the restore" || return 1; fi
+  podman secret exists woowtechbot-android-push-credential || fail "the old backup's android-push-credential was not restored" || return 1
+  inside=$(app_inside)
+  say "after restore inside: $inside"
+  python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if not d["secrets"] and not any(d["listen"].values()) and d["max_tokens"] == "32000" else 1)' "$inside" \
+    || fail "after the restore old secrets are mounted or a gateway runs" || return 1
+  data_check "after the restore" "$VNEW" || return 1
+  DETAIL="0.1.12-1 age backup verified and restored --with-secrets on the trim; secrets back but not mounted, no gateway, 32000; post-backup change rolled back; $DETAIL"
+}
+
+s_smoke_restore() { smoke "$VNEW"; }
+
+s_uninstall() {
+  local before after s
+  before=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  (cd "$VNEW" && scripts/uninstall.sh --purge --yes) || return 1
+  after=$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  ! podman volume exists woowtechbot-data || fail "data volume still there" || return 1
+  ! podman container exists woowtechbot || fail "container still there" || return 1
+  [[ ! -e $HOME/.config/woowtechbot ]] || fail "settings directory still there" || return 1
+  for s in "${OLD_SECRETS[@]}"; do ! podman secret exists "woowtechbot-$s" || fail "purge left woowtechbot-$s" || return 1; done
+  ((after > before)) || fail "no final backup was written" || return 1
+  DETAIL="purged: units, volume, settings and all old secrets gone; final backup kept"
 }
 
 # ---- run --------------------------------------------------------------------------------------
@@ -791,25 +823,22 @@ step preflight 1 s_preflight
 step clone 1 s_clone
 step ha-pull 1 s_ha_pull
 step pins-unit-tests 0 s_pins_tests
-step install-0.1.8-1 1 s_install_old
-step smoke-0.1.8-1 0 s_smoke_old
+step install-0.1.12-1 1 s_install_old
+step fill-12-old-keys 1 s_fill_old_keys
+step old-keys-in-use-0.1.12-1 0 s_old_keys_in_use
+step smoke-0.1.12-1 0 s_smoke_old
 step marker 0 s_marker
-step backup-0.1.8-1 1 s_backup_old
-step upgrade-0.1.12-1 1 s_upgrade
-step smoke-0.1.12-1 0 s_smoke_new
-step checks-0.1.12-1 0 s_checks_new
-step line-door-0.1.12-1 0 s_line_door
-step startup-0.1.12-1 0 s_startup_new
-step feature-status-0.1.12-1 0 s_feature_status_new
-step derivative-file-smokes 0 s_derivative
-step backup-restore-0.1.12-1 0 s_backup_new
-step mcp-on-pending-file 0 s_mcp_on
-step mcp-pending-finish 0 s_mcp_pending_finish
-step mcp-owner-off-kept 0 s_mcp_owner_off
-step mcp-cleanup-no-connection 0 s_mcp_cleanup_no_conn
-step empty-settings-0.1.12-1 0 s_empty_settings_new
-step rollback-0.1.8-1 0 s_rollback
-step smoke-after-rollback 0 s_smoke_rollback
+step backup-0.1.12-1 1 s_backup_old
+step upgrade-trim 1 s_upgrade
+step old-keys-ignored 0 s_old_keys_ignored
+step startup-trim 0 s_startup_kept
+step leftover-secrets 0 s_secrets_leftover
+step settings-page 0 s_settings_page
+step checks-trim 0 s_checks_new
+step line-door-trim 0 s_line_door
+step smoke-trim 0 s_smoke_new
+step restore-0.1.12-1-backup 0 s_restore_old_backup
+step smoke-after-restore 0 s_smoke_restore
 step uninstall-purge 0 s_uninstall
 write_result "done"
 printf 'vm-test: done, see %s\n' "$RESULT"

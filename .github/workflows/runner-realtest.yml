@@ -1,25 +1,25 @@
 name: runner real-host test (test branch only)
 # Test branch only, never on main. A disposable GitHub-hosted Ubuntu 24.04 runner stands in for a throwaway VM:
-# published 0.1.8-1 install (main 7df81bc, HA 0.1.8 base from GHCR) -> synthetic data -> plain and age backups -> upgrade to
-# the 0.1.12-1 draft (PR #38, 9b21e7e: 0.1.9 optional settings + pins to the published HA 0.1.12 amd64 image from GHCR) ->
-# smoke (incl. the LINE webhook door) / About (woowtechbot 0.1.12-1, core 0.1.219, GitHub link) / LINE door without a LINE
-# account -> first start -> feature status file -> derivative file smokes -> 0.1.12-1 backup and restore -> managed MCP ->
-# start with every setting empty -> rollback drill to 0.1.8-1 -> uninstall --purge. The script is
-# .github/runner-realtest/vm-test.sh, run as the runner user (rootless Podman, systemd user manager, linger). Only
-# result.json, steps.jsonl and the step logs are uploaded. The managed MCP steps use a fake Odoo endpoint on this runner,
-# never a real service.
+# 0.1.12-1 install (PR #38, 9b21e7e, published HA 0.1.12 base from GHCR) -> the twelve settings removed in 0.1.14-1
+# filled with fake values (7 env lines + 5 podman secrets; 0.1.12-1 uses them) -> smoke -> marker -> encrypted backup
+# -> upgrade to the settings trim (PR #39) -> old keys ignored (named once, no value, nothing mounted, no gateway,
+# 32000 kept) -> first start kept -> leftover secrets listed / cleared -> Cockpit settings page (scripts/settings.py
+# get / apply, first admin card) -> LINE door -> smoke -> the 0.1.12-1 backup restored --with-secrets -> smoke ->
+# uninstall --purge. The script is .github/runner-realtest/vm-test.sh, run as the runner user (rootless Podman,
+# systemd user manager, linger). Only result.json, steps.jsonl and the step logs are uploaded. The Odoo MCP host
+# names point at a fake TLS listener on this runner, never a real service.
 # GitHub only dispatches workflows that exist on the default branch, and this file must never be on main,
 # so a push to this one test branch (and nothing else: no main, no pull_request) starts it.
 on:
   push:
-    branches: [wtb/0945-podman-0.1.12-1-realtest]
+    branches: [wtb/1200-podman-trim-realtest]
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: runner-realtest-0.1.12-0945
+  group: runner-realtest-trim-1200
   cancel-in-progress: true
 
 jobs:
@@ -29,6 +29,8 @@ jobs:
     env:
       WTB_I_AM_TEST_VM: "1"
       WTB_OUT: /home/runner/vm-test-out
+      WTB_MAIN_REF: 9b21e7e55e12e72da401964e6b048342f1144fc9
+      WTB_TRIAL_REF: 7418f05de4ba0afdde12b858cd69164eb3eb3dee
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,21 +49,6 @@ jobs:
           sudo rm -f /mnt/swapfile /swapfile || true
           df -h / /mnt | sed 's/^/after: /'
 
-      - name: Node and headless Chromium for the About check (after the disk clean-up removed the preinstalled ones)
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install playwright and Chromium (runner only, not in the product)
-        run: |
-          set -euo pipefail
-          mkdir -p /home/runner/pw
-          cd /home/runner/pw
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund --silent playwright@1.49.1
-          npx --no-install playwright install --with-deps chromium >/dev/null
-          node -e 'const { chromium } = require("playwright"); console.log("playwright ok, chromium", chromium.executablePath())'
-
       - name: Runner as a disposable test host
         run: |
           set -euo pipefail
@@ -70,12 +57,11 @@ jobs:
           sysctl kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true
           cp wrapper/.github/runner-realtest/vm-test.sh /home/runner/vm-test.sh
           chmod 755 /home/runner/vm-test.sh
-          cp wrapper/.github/runner-realtest/about-check.cjs /home/runner/about-check.cjs
 
       - name: Fake Odoo MCP endpoint on this runner (no real Odoo service is ever contacted)
         run: |
           set -euo pipefail
-          # The managed MCP steps turn the woow_prod connection on with https://woowtech-mcp-odoo.woowtech.io/private_vmtest/mcp.
+          # The 0.1.12-1 install turns both Odoo MCP connections on with fake private_vmtest URLs on these host names.
           # Both Odoo MCP host names point at this runner in /etc/hosts (Podman copies it into the container), where a
           # self-signed TLS listener logs every attempt; the add-on's gateway trusts public CAs only, so no request completes.
           ip=$(hostname -I | awk '{print $1}')
@@ -91,10 +77,7 @@ jobs:
           echo "WTB_FAKE_ODOO_IP=$ip" >> "$GITHUB_ENV"
           echo "WTB_FAKE_ODOO_LOG=/home/runner/fake-odoo.log" >> "$GITHUB_ENV"
 
-      - name: vm-test.sh (0.1.8-1 -> 0.1.12-1 -> LINE door -> restore -> managed MCP -> empty settings -> rollback -> purge)
-        env:
-          WTB_ABOUT_CHECK: /home/runner/about-check.cjs
-          NODE_PATH: /home/runner/pw/node_modules
+      - name: vm-test.sh (0.1.12-1 with the 12 old keys -> settings trim -> old keys ignored -> settings page -> old backup restore -> purge)
         run: |
           set -uo pipefail
           cd /home/runner
@@ -103,7 +86,7 @@ jobs:
           import json, sys
           d = json.load(open(sys.argv[1]))
           print(d["state"], d["overall"], d["summary"], "stopped:", d["stopped_at"])
-          for s in d["steps"]: print("%2d %-24s %-4s %5ss %s" % (s["n"], s["name"], s["status"], s["seconds"], s["detail"][:200]))
+          for s in d["steps"]: print("%2d %-26s %-4s %5ss %s" % (s["n"], s["name"], s["status"], s["seconds"], s["detail"][:200]))
           sys.exit(0 if d["overall"] == "pass" else 1)' "$WTB_OUT/result.json"
 
       - name: Collect results (no keys, cookies, backups or sources)
