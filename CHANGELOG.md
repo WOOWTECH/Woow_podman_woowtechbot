@@ -3,7 +3,21 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
-## 0.1.12-1
+## 0.1.13-1
+
+基底改為 HA 外掛 0.1.13 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.13`，42 層；manifest、config、HA commit 與映像發布 run 記在 `config/ha-base.json`）。`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.13` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.13 的鎖檔逐位元組相同（共用核心 port `42311632`：LINE 補丁 0039 第 6 版、LINE 安全修正補丁 0049，加上客人對話隔離補丁 0051）。核心仍是 OpenMausBot 0.1.219，資料格式不變，原本的設定都不用改。0.1.12-1 沒有單獨發布，它的內容（見下一段，裡面也包含 0.1.9 到 0.1.11 的變更）併在這一版；從 0.1.8-1 更新時一次帶進。
+
+- **安全修正：客人的對話不再碰得到你自己的 Codex／Claude 設定**（HA 0.1.13，共用補丁 0051；有用 Codex 當引擎、又開了 Bot API 或 LINE 的請更新）：
+  - **重要修正（機器人用 Codex 時）**：以前客人的對話（Bot API、LINE）會啟動你在 Codex 設定檔 `config.toml` 裡自己加的外接工具（MCP）；其中只讀資料的工具不用你核准就會執行，讀到的內容可能被回給客人。現在客人的對話一律不啟動這些外接工具，也不帶你的 Codex 鉤子（hooks）、notify 程式、個人技能和 Codex 記憶。機器人在 woowtechbot 裡自己設定的工具照常可用。沒有在 Codex 設定檔加過外接工具的不受這個問題影響。
+  - 在 Podman 版，「你的 Codex 設定」指的是資料卷 `woowtechbot-data` 裡的 `/data/.codex`（在 woowtechbot 裡登入 Codex 時建立，或你自己放進資料卷的設定）；容器只掛這個資料卷，主機上你自己帳號的 `~/.codex` 本來就不會被讀到。
+  - 使用 Claude 的機器人原本就不受影響；這版另外加上第二道鎖：客人的對話固定不讀你的 Claude 個人設定。
+  - 你自己的對話完全不變，外接工具和技能照常可用。
+  - 如果 Codex 回報有 woowtechbot 關不掉的外接工具，客人那一輪會直接拒絕，並在對話裡說明原因（寧可不答，也不把工具交給客人）。
+  - 已知限制：Codex 直接用 `/data/.codex`（裡面沒有登入檔）時，你個人的 `AGENTS.md` 文字仍會進到客人那一輪；不要在裡面寫不能讓客人知道的內容。
+- **LINE：容器剛啟動的頭一兩秒**：以前這段時間 LINE 送來的訊息會被當成「找不到」，而且剛好在這時按下連接，其他機器人已存的 LINE 連線會被蓋掉。現在連線資料在開始收訊息前就讀好；啟動完成前到達的訊息回「暫時無法處理」（LINE 後台有開「重新傳送」才會再送一次）。`scripts/install.sh` 更新或 `systemctl --user restart` 後的頭幾秒就是這段時間。
+- 降回 0.1.8-1 時（用升級前的備份還原），上面的修正與 0.1.12-1 段的 LINE 修正都會消失。
+
+## 0.1.12-1（沒有單獨發布，內容併入 0.1.13-1）
 
 基底改為 HA 外掛 0.1.12 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.12`，42 層；manifest、config、HA commit 與映像發布 run 記在 `config/ha-base.json`）。`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.12` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.12 的鎖檔逐位元組相同（共用核心 port `9cac8831`：LINE 補丁 0039 第 6 版＋LINE 安全修正補丁 0049）。核心仍是 OpenMausBot 0.1.219，資料格式不變。0.1.10-1 與 0.1.11-1 都沒有單獨發布，它們的內容（見下面兩段）併在這一版；從 0.1.8-1 更新時一次帶進：
 
@@ -21,7 +35,7 @@ the revision of this repo's packaging on it.
   - 降回 0.1.8-1 時（用升級前的備份還原），LINE 頻道與上面的修正都會消失。
 - `tests/smoke.sh` 與 CI 的 `base-image` 工作照舊檢查 LINE 入口、LINE 卡片與 `chat.viaLine` 標示（HA 0.1.12 ≥ 0.1.11，會實際執行）。
 
-## 0.1.11-1（沒有單獨發布，內容併入 0.1.12-1）
+## 0.1.11-1（沒有單獨發布，內容併入 0.1.13-1）
 
 基底改為 HA 外掛 0.1.11 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.11`，42 層；manifest、config、HA commit 與映像發布 run 記在 `config/ha-base.json`）。`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.11` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.11 的鎖檔逐位元組相同（共用核心 port `ce86da96`，LINE 補丁 0039 第 6 版）。核心仍是 OpenMausBot 0.1.219，資料格式不變。如果 0.1.10-1 沒有單獨發布，它的內容（0.1.9 的選填設定、0.1.10 的 LINE 頻道，見下一段）併在這一版。
 
@@ -35,7 +49,7 @@ the revision of this repo's packaging on it.
   - 降回 0.1.10-1 時，LINE 連線設定讀得回來，但推播的時區與計數會回到 0.1.10 的算法。
 - `tests/smoke.sh` 與 CI 的 `base-image` 工作在 HA 映像 ≥ 0.1.11 時，多檢查網頁帶有「透過 LINE 傳送」的訊息標示（`chat.viaLine`）。
 
-## 0.1.10-1（沒有單獨發布，內容併入 0.1.12-1）
+## 0.1.10-1（沒有單獨發布，內容併入 0.1.13-1）
 
 基底改為 HA 外掛 0.1.10 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.10`，manifest `sha256:6ce1823b…`，config `sha256:92bddfdf…`，42 層，HA commit `30dccce2`，映像發布 run 52531648911）。安裝時依發布紀錄核對全部 42 層；`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.10` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.10 的鎖檔逐位元組相同。核心仍是 OpenMausBot 0.1.219，資料格式不變。0.1.9-1 沒有單獨發布，它的內容併在這一版。
 
