@@ -20,20 +20,15 @@ check "the options tmpfs is mounted" has_line example $unit 'Tmpfs=/run/woowtech
 check "example uses the default limits, without swap" has_line example $unit 'PodmanArgs=--memory=4g --memory-swap=4g --cpus=2'
 check "the pids limit is rendered" has_line example $unit 'PidsLimit=4096'
 check "a 512 MiB /dev/shm for Chromium" has_line example $unit 'PodmanArgs=--shm-size=512m'
-existing=0
-for s in signin-relay-token signin-access-client-secret apporo-odoo-mcp-url woow-prod-odoo-mcp-url android-push-credential; do
-  # the rule render_args uses: a placeholder left by the Cockpit settings page is not a credential
-  if wtb_secret_present "woowtechbot-$s"; then existing=$((existing + 1)); fi
-done
-check "example mounts only the secrets this host has set ($existing; none in CI)" test \
-  "$(grep -c '^Secret=' "$WORK/example/out/$unit" || true)" = "$existing"
+check "the bot's container mounts no podman secret (none since 0.1.14-1)" bash -c \
+  "! grep -hE '^Secret=' '$WORK'/*/out/$unit"
 check "the image tag equals VERSION" has_line example $unit "Image=localhost/woowtechbot-podman:$(cat "$REPO/VERSION")"
 check "a settings error (78) does not restart in a loop" has_line example $unit 'RestartPreventExitStatus=78'
 check "BIND=all and the published-apps site are rendered" bash -c \
   "grep -qxF 'PublishPort=18799:8080' '$WORK/fixture-public/out/$unit' && grep -qxF 'PublishPort=18781:8081' '$WORK/fixture-public/out/$unit'"
 check "per-host memory is rendered for both memory flags" has_line fixture-public $unit 'PodmanArgs=--memory=3g --memory-swap=3g --cpus=2'
-check "the five optional secrets are root-only mounts" bash -c \
-  "[[ \$(grep -cE '^Secret=woowtechbot-[a-z-]+,type=mount,uid=0,gid=0,mode=0400$' '$WORK/fixture-secrets/out/$unit') == 5 ]]"
+check "an older env file (removed settings, the old Secret= test knob) renders no Secret= line" bash -c \
+  "grep -q '^WTB_LLM_GW_ENABLED=' '$REPO/tests/fixtures/secrets.env' && ! grep -q '^Secret=' '$WORK/fixture-secrets/out/$unit'"
 check "the base image is pinned by digest" grep -qE '^WTB_BASE_IMAGE=(ghcr\.io/woowtech/amd64-woowtechbot@)?sha256:[0-9a-f]{64}$' "$REPO/scripts/common.sh"
 
 # The optional tunnel connectors (quadlet/optional, rendered in the example+optional variant).

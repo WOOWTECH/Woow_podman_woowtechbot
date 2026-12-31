@@ -11,8 +11,10 @@ One JSON object goes to stdout. A one-time code is only ever there: never in arg
   pair browser|phone      a new code for this administrator; it replaces their unused one
   cancel browser|phone    cancel this administrator's unused code
   signout SESSION         sign one device out
-  mail-read               read sign-in mail settings without credential values
-  mail-save               validate settings and save the credential from stdin; do not restart
+  mail-read               read the first administrator email setting
+  mail-save               validate and save the first administrator email from stdin; do not restart
+                          (the names are kept from when the sign-in mail relay was set here too; it
+                          was removed in 0.1.14-1)
 """
 from contextlib import contextmanager
 from datetime import datetime
@@ -288,9 +290,9 @@ def mail(owner, action, payload=None):
     try:
         result = parse(out)
     except BotError:
-        raise BotError('無法讀取或儲存登入信設定，請檢查頁面安裝與服務帳號。') from None
+        raise BotError('無法讀取或儲存首位管理員設定，請檢查頁面安裝與服務帳號。') from None
     if code or 'error' in result:
-        raise BotError(result.get('error', '無法讀取或儲存登入信設定。'))
+        raise BotError(result.get('error', '無法讀取或儲存首位管理員設定。'))
     return result
 
 

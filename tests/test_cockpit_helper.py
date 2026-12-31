@@ -157,7 +157,8 @@ class HelperTest(unittest.TestCase):
         app = state['app']
         self.assertEqual(app['serverName'], 'lab-bot')
         self.assertEqual((app['publicUrl'], app['publishedUrl']), ('https://bot.example.com', 'https://apps.example.net'))
-        self.assertEqual((app['adminEmailConfigured'], app['emailReady']), (True, False))
+        self.assertTrue(app['adminEmailConfigured'])
+        self.assertNotIn('emailReady', app, 'the sign-in mail line went with the relay settings in 0.1.14-1')
         self.assertEqual(app['engines'], [{'id': 'claude', 'name': 'Claude', 'ready': False},
                                           {'id': 'codex', 'name': 'Codex', 'ready': True}])
         self.assertEqual([(p['label'], p['kind']) for p in app['pending']], [('Cockpit browser (alice)', 'browser')])

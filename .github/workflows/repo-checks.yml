@@ -25,7 +25,7 @@ jobs:
       - name: Entry point, pairing command and Cockpit page tests
         run: node --test tests/*.test.cjs
       - name: Syntax of the Cockpit page and the lab tools
-        run: for f in cockpit/page/bot.js tests/cockpit-lab/fake-app.cjs tests/cockpit-page.cjs tests/llm-gw.cjs; do node --check "$f"; done
+        run: for f in cockpit/page/bot.js tests/cockpit-lab/fake-app.cjs tests/cockpit-page.cjs; do node --check "$f"; done
       - name: Cockpit page helper (fake podman, the real pair.cjs, a stand-in app)
         run: python3 tests/test_cockpit_helper.py -v
       - name: Cockpit sign-in mail settings
@@ -104,20 +104,25 @@ jobs:
           podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
             --env-file config/woowtechbot.env.example "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
           # 0.1.9: every setting optional, against the HA image's own validators. Every value empty passes;
-          # half-filled features pass with one line each that names the feature and a reason code only.
+          # wrong values pass with one line each that names the feature and a reason code only.
+          # 0.1.14-1: the settings removed in the trim to seven are ignored, named once, never their values.
           sed 's/=.*/=/' config/woowtechbot.env.example > "$RUNNER_TEMP/empty.env"
           podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
             --env-file "$RUNNER_TEMP/empty.env" "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check
           half=$(podman run --rm --network=none --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
             -e WTB_ANDROID_PUSH_ENABLED=true -e WTB_LLM_GW_ENABLED=true -e WTB_SIGNIN_RELAY_URL=https://relay.example.com/api/woowtechbot/signin-mail \
             -e WTB_SIGNIN_ACCESS_CLIENT_ID=only-the-id -e WTB_PUBLIC_URL=not-a-url -e WTB_LLM_GW_MAX_TOKENS=0 -e TZ=Mars/Base \
+            -e WTB_FIRST_ADMIN_EMAIL=nobody \
             "$WTB_IMAGE" node /opt/woowtechbot-podman/entry.cjs --check 2>&1)
           printf '%s\n' "$half"
-          for want in 'android_push: missing_relay_url' 'llm_gw: missing_upstream' 'signin_relay: missing_token' \
-            'public_url: invalid_value' 'llm_gw_max_tokens: invalid_value_using_default' 'timezone: invalid_value_using_default'; do
-            grep -qF "$want" <<<"$half" || { echo "::error::the half-filled check did not report $want"; exit 1; }
+          for want in 'public_url: invalid_value' 'first_admin_email: invalid_value' 'timezone: invalid_value_using_default' \
+            '0.1.14-1' 'WTB_SIGNIN_RELAY_URL' 'WTB_LLM_GW_ENABLED' 'WTB_ANDROID_PUSH_ENABLED' 'WTB_LLM_GW_MAX_TOKENS'; do
+            grep -qF "$want" <<<"$half" || { echo "::error::the check did not report $want"; exit 1; }
           done
-          if grep -qF 'only-the-id' <<<"$half"; then echo '::error::a setting value reached the log'; exit 1; fi
+          for gone in android_push llm_gw signin_relay cloudflare_access odoo_mcp; do
+            if grep -qF "$gone:" <<<"$half"; then echo "::error::a removed feature ($gone) is still checked"; exit 1; fi
+          done
+          if grep -qE 'only-the-id|relay\.example\.com|not-a-url' <<<"$half"; then echo '::error::a setting value reached the log'; exit 1; fi
           # 0.1.10 (HA 0.1.10, shared patch 0039): the server carries the LINE webhook door, the web app the LINE
           # card and its zh-TW "no public https" line. Offline, no LINE account; tests/smoke.sh calls the door live.
           podman run --rm --network=none --read-only --user maus --tmpfs /tmp:rw,mode=1777,size=64m \

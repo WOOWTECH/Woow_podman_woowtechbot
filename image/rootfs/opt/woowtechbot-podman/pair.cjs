@@ -124,8 +124,8 @@ async function signOut(id) {
   return device;
 }
 
-// The Cockpit page's view. The mail and administrator lines are the HA administrator page's: whether
-// the settings are there, never their values. An engine the image does not have is left out.
+// The Cockpit page's view. The administrator line is the HA administrator page's: whether the
+// setting is there, never its value (the sign-in mail line went with the relay settings in 0.1.14-1). An engine the image does not have is left out.
 async function view(by) {
   const [health, instances, signedIn, live] = await Promise.all([get('/api/health'), get('/api/instances'), devices(), pending()]);
   const set = options();
@@ -133,7 +133,6 @@ async function view(by) {
     version: String(health.version || ''), serverName: String(process.env.WTB_SERVER_NAME || '').trim(),
     publicUrl: origin(set.public_url), publishedUrl: origin(set.published_url),
     adminEmailConfigured: Boolean(set.first_admin_email),
-    emailReady: Boolean(set.signin_relay_url && set.signin_relay_token),
     features: featureStatus(),
     engines: (Array.isArray(instances.instances) ? instances.instances : [])
       .filter(engine => engine?.snapshot?.state === 'available')

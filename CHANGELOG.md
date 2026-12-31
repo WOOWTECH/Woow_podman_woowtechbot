@@ -3,6 +3,26 @@
 Versions are `<HA add-on version>-<Podman revision>`: the HA add-on image the edition runs, and
 the revision of this repo's packaging on it.
 
+## 0.1.14-1（草稿：基底固定值等 HA 0.1.14 發布後才產生）
+
+**設定整理成 7 欄**（本人 2026-12-30 定案；HA 外掛、Podman、PaaS 一起改）。保留手機可連線的服務網址、Home Assistant 網址（Podman 由服務網址推出，沒有欄位）、伺服器名稱、時區、同時任務數、首位管理員 email、發布網站的獨立網址，行為不變、仍全部選填。拿掉下面 12 個設定，Podman 這一側把設定轉進容器的程式一起移除：
+
+- 公司登入信代寄：`WTB_SIGNIN_RELAY_URL`、`WTB_SIGNIN_ACCESS_CLIENT_ID` 與 podman secret `woowtechbot-signin-relay-token`、`woowtechbot-signin-access-client-secret`。Podman 版不再寄 Email 驗證碼，成員用配對碼登入。Cockpit 管理頁的「Email 登入設定」改為「首位管理員設定」（只剩首位管理員 email），「Email 登入服務」一行拿掉；`cockpit/mail-settings.py` 只管 `WTB_FIRST_ADMIN_EMAIL`，不再碰 podman secret（檔名與主機上的安裝位置不變）。
+- 模型輸出上限閘道：`WTB_LLM_GW_ENABLED`、`WTB_LLM_GW_UPSTREAM`，以及 OpenAI 相容模型輸出上限 `WTB_LLM_GW_MAX_TOKENS`。**直接模型連線的預設輸出上限仍是 32000**，由 HA 外掛的 launcher 內建（選項不存在時就是 32000），不再能調。原本把模型端點設成 `http://127.0.0.1:8092/v1` 的，升級前要改回上游網址。
+- Android 直裝版遠端推播：`WTB_ANDROID_PUSH_ENABLED`、`WTB_ANDROID_PUSH_RELAY_URL` 與 podman secret `woowtechbot-android-push-credential`。
+- 兩個 Odoo MCP 私密網址：podman secret `woowtechbot-apporo-odoo-mcp-url`、`woowtechbot-woow-prod-odoo-mcp-url`（容器內的兩個唯讀 Odoo 閘道不再啟動）。
+
+升級與相容：
+
+- `entry.cjs` 不讀上面的鍵，`WTB_*` 照舊不傳給應用；設定檔留著它們也能正常啟動，日誌與 `scripts/install.sh` 的設定檢查各寫一行「這些設定已在 0.1.14-1 移除、不再使用」並列出鍵名（不印值；舊範例檔原本的 `32000`、`false` 不算）。功能狀態檔與 Cockpit 頁不再出現這些功能名。
+- bot 的容器不再掛任何 podman secret（`Secret=` 行與 `WTB_SECRET_LINES` 拿掉）。舊版留下的 5 個 secret 不會自動刪：`scripts/install.sh` 會提醒還留著哪些，`scripts/secret.sh list` 列成 `unused`，`scripts/secret.sh clear <名稱>` 可刪除（不能再 `set`）；舊版做的加密備份帶著它們，照樣能驗證與 `--with-secrets` 還原；`scripts/uninstall.sh --purge` 會一起刪。
+- 共用核心（`config/core.lock.json`、補丁）不動：核心裡的公司登入信代寄與 Android 直裝版推播功能仍在（PaaS 正式站在用），Podman 只是不再有入口，環境變數不設就是關。
+- 修正（舊問題，這次實測發現）：`scripts/restore.sh --with-secrets` 還原加密備份時，備份裡有、主機上已經沒有的 secret（例如用 `secret.sh clear` 刪掉的舊設定密鑰，或搬到新主機）在 podman 4.9 會失敗（`podman secret create --replace` 遇到不存在的名稱報「no secret data with ID」），整個還原退回。現在不存在的名稱改成直接建立。
+- 更新 checkout 後要再執行 `sudo scripts/cockpit-page.sh install`，主機上的 Cockpit 管理頁才會換成新版（`scripts/cockpit-page.sh status` 的「管理員設定元件」一行會說明）。
+- 測試：`tests/ha-suites.sh` 的 `signin`、`llm-gw` 兩項拿掉，改成 `model-output`（32000 仍在、閘道不啟動、舊設定不影響）；`tests/runtime.sh` 改查 Odoo 閘道不啟動、容器沒有掛 secret；`tests/derivative-file-smokes.sh` 不再帶 Odoo MCP 測試網址；CI 的設定檢查改驗舊鍵被忽略且只列鍵名。
+
+版本：`VERSION`、`config/ha-base.json`、`scripts/common.sh` 的基底固定值與 `config/core.lock.json` 在這份草稿裡跟著下面的 0.1.13-1（HA 0.1.13，由 #38 決定），等 HA 0.1.14 上 GHCR 後再用 `scripts/prepare-ha-upgrade.py --release 0.1.14` 產生（照 0.1.12-1／0.1.13-1 的做法）。
+
 ## 0.1.13-1
 
 基底改為 HA 外掛 0.1.13 的 amd64 映像（`ghcr.io/woowtech/amd64-woowtechbot:0.1.13`，42 層；manifest、config、HA commit 與映像發布 run 記在 `config/ha-base.json`）。`VERSION`、`config/ha-base.json` 與各處固定值由 `scripts/prepare-ha-upgrade.py --release 0.1.13` 依 GHCR 匿名讀回的原始 manifest／config 一次產生，`config/core.lock.json` 與 HA 0.1.13 的鎖檔逐位元組相同（共用核心 port `42311632`：LINE 補丁 0039 第 6 版、LINE 安全修正補丁 0049，加上客人對話隔離補丁 0051）。核心仍是 OpenMausBot 0.1.219，資料格式不變，原本的設定都不用改。0.1.12-1 沒有單獨發布，它的內容（見下一段，裡面也包含 0.1.9 到 0.1.11 的變更）併在這一版；從 0.1.8-1 更新時一次帶進。

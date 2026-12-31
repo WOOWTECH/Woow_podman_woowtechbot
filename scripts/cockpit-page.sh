@@ -117,7 +117,7 @@ install_page() {
     [[ -f $SRC/page/$f ]] || die "repo 裡少了 cockpit/page/$f"
   done
   for f in "$SRC/mail-settings.sh" "$SRC/mail-settings.py" "$REPO/scripts/lib/quadlet-lib.sh"; do
-    [[ -f $f ]] || die "repo 裡少了登入信設定元件"
+    [[ -f $f ]] || die "repo 裡少了首位管理員設定元件"
   done
   check_owner
   check_group
@@ -125,7 +125,7 @@ install_page() {
   run install -d -o root -g root -m 0755 "$PAGES" /usr/local/libexec /etc/woowtech-cockpit "$ETC"
   if ((dry)); then
     printf '  [dry-run] %s\n' "copy cockpit/page to $PAGE_DIR" "install the helper as $HELPER" \
-      "install the mail-settings helper in $MAIL_DIR" "write $CONFIG (owner $owner)" "create $GATE_DIR (root:$group 0750) and $GATE"
+      "install the first administrator email helper (mail-settings) in $MAIL_DIR" "write $CONFIG (owner $owner)" "create $GATE_DIR (root:$group 0750) and $GATE"
   else
     stage=$(mktemp -d "${PAGES%/*}/.woowtechbot-cockpit-new.XXXXXX")
     for f in "${PAGE_FILES[@]}"; do install -o root -g root -m 0644 -- "$SRC/page/$f" "$stage/$f"; done
@@ -193,13 +193,14 @@ status_page() {
   else state="和 repo 不同（要更新就重新 install）"
   fi
   printf '後端元件      %s\n' "$state"
-  # the sign-in mail helper is a separate copy: a fix to it (cockpit/mail-settings.py) only reaches the host with install
+  # the first administrator email helper (named mail-settings from when it also held the sign-in mail relay) is a
+  # separate copy: a fix to it (cockpit/mail-settings.py) only reaches the host with install
   if [[ ! -d $MAIL_DIR ]]; then state="未安裝"
   elif cmp -s -- "$SRC/mail-settings.sh" "$MAIL_DIR/mail-settings.sh" && cmp -s -- "$SRC/mail-settings.py" "$MAIL_DIR/mail-settings.py" \
     && cmp -s -- "$REPO/scripts/lib/quadlet-lib.sh" "$MAIL_DIR/quadlet-lib.sh"; then state="和 repo 相同"
   else state="和 repo 不同（要更新就重新 install）"
   fi
-  printf '登入信元件    %s\n' "$state"
+  printf '管理員設定元件 %s\n' "$state"
   if [[ -f $CONFIG ]]; then
     printf 'bot 帳號      %s\n' "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["owner"])' "$CONFIG" 2>/dev/null || echo '設定檔格式不正確')"
   else

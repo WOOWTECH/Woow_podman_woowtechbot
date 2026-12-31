@@ -75,18 +75,10 @@
   // entry.cjs's feature names and reason codes (image/rootfs/opt/woowtechbot-podman/entry.cjs); never values
   const FEATURES = {
     public_url: "手機可連線的服務網址", published_url: "發布網站的獨立網址", first_admin_email: "首位管理員 email",
-    signin_relay: "公司登入信代寄", cloudflare_access: "Cloudflare Access 服務驗證", llm_gw: "模型輸出上限閘道",
-    llm_gw_max_tokens: "OpenAI 相容模型輸出上限", android_push: "Android 推播", apporo_odoo_mcp: "Apporo Odoo MCP",
-    woow_prod_odoo_mcp: "WOOWTECH Odoo 正式站 MCP", turns_max_running: "同時任務數", server_name: "伺服器名稱",
-    timezone: "時區", optional_settings: "選填設定"
+    turns_max_running: "同時任務數", server_name: "伺服器名稱", timezone: "時區", optional_settings: "選填設定"
   };
   const REASONS = {
-    invalid_value: "格式不對", invalid_switch: "開關只能是 true 或 false", missing_url: "缺少代寄網址",
-    invalid_url: "網址格式不對", missing_token: "缺少專用權杖", missing_client_id: "缺少 Client ID",
-    missing_client_secret: "缺少 Client Secret", missing_upstream: "缺少模型服務網址",
-    invalid_upstream: "模型服務網址格式不對", missing_relay_url: "缺少推播中繼網址",
-    invalid_relay_url: "推播中繼網址格式不對", missing_credential: "缺少推播安裝權杖", invalid_credential: "權杖格式不對",
-    needs_https_public_url: "服務網址必須是 HTTPS", secret_unreadable: "讀不到對應的 podman secret",
+    invalid_value: "格式不對", needs_https_public_url: "服務網址必須是 HTTPS",
     rejected: "這組設定不被接受", invalid_value_using_default: "格式不對，改用預設值"
   };
   const featureLine = ({ name, enabled, reason }) =>
@@ -126,7 +118,6 @@
     }
     text("fact-engines", app ? app.engines.map(e => `${e.name} ${e.ready ? "已登入" : "未登入"}`).join("、") || "沒有可用的模型" : "—");
     text("fact-admin", app ? app.adminEmailConfigured ? "已設定初始化信箱" : "尚未設定初始化信箱" : "—");
-    text("fact-mail", app ? app.emailReady ? "已設定寄信連線" : "尚未設定寄信連線" : "—");
     const help = page.data.appError || (unit?.active === "failed" ? "服務啟動失敗，請查看日誌。" : "") ||
       (app && !app.engines.some(e => e.ready) ? "還沒有登入任何 AI 模型：先用下面的配對登入 woowtechbot，再到「連線 AI」登入。" : "");
     text("status-help", help);
@@ -338,9 +329,6 @@
     try {
       const result = await call("mail-read");
       $("mail-admin").value = result.firstAdminEmail;
-      $("mail-url").value = result.relayUrl;
-      $("mail-token").value = "";
-      text("mail-token-help", result.tokenConfigured ? "已設定權杖；留白會保留原本的權杖。" : "輸入本台 Podman 專用的登入信權杖。");
       $("mail-form").hidden = false;
       text("mail-message", "");
     } catch (error) { text("mail-message", error.message); }
@@ -353,10 +341,7 @@
     $("mail-save").disabled = true;
     text("mail-message", "正在儲存設定…");
     try {
-      await call("mail-save", { firstAdminEmail: $("mail-admin").value, relayUrl: $("mail-url").value, token: $("mail-token").value });
-      const hasToken = Boolean($("mail-token").value) || $("mail-token-help").textContent.startsWith("已設定權杖");
-      $("mail-token").value = "";
-      text("mail-token-help", hasToken ? "已設定權杖；留白會保留原本的權杖。" : "輸入本台 Podman 專用的登入信權杖。");
+      await call("mail-save", { firstAdminEmail: $("mail-admin").value });
       text("mail-message", "設定已儲存，服務尚未重啟。請在主機於適當時間執行 scripts/install.sh 套用。");
     } catch (error) { text("mail-message", error.message); }
     $("mail-save").disabled = false;
@@ -379,7 +364,7 @@
   $("mail-form").addEventListener("submit", saveMail);
   const permission = cockpit.permission({ admin: true });
   permission.addEventListener("changed", () => {
-    if (permission.allowed === false) { page.denied = true; page.data = null; forget(); $("mail-token").value = ""; $("mail-form").hidden = true; render(); } else if (permission.allowed) refresh();
+    if (permission.allowed === false) { page.denied = true; page.data = null; forget(); $("mail-form").hidden = true; render(); } else if (permission.allowed) refresh();
   });
   const shown = () => {
     clearTimeout(page.timer);

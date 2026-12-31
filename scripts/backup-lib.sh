@@ -35,7 +35,7 @@ wtb_manifest_load() {
   read -r -a backup_secrets <<<"$WTB_B_SECRETS"
   for s in "${backup_secrets[@]}"; do
     known=0
-    for allowed_name in "${WTB_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
+    for allowed_name in "${WTB_RETIRED_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
       if [[ $s == "$allowed_name" ]]; then known=1; break; fi
     done
     ((known)) || ql_die "unknown secret in backup manifest"
@@ -128,7 +128,7 @@ wtb_export_secrets() {
   declare -F wtb_secret_state >/dev/null \
     || ql_die "wtb_secret_state is not defined; source scripts/render-args.sh before backup-lib.sh"
   mkdir -m 700 -- "$dir/secrets"
-  for s in "${WTB_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
+  for s in "${WTB_RETIRED_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
     # Only a secret that holds a value someone set is backed up. A placeholder (what the Cockpit
     # settings page leaves when it clears a credential) is random data that must not come back as a
     # credential. When podman cannot say, stop: a real secret left out would be removed again by
@@ -152,10 +152,14 @@ wtb_export_secrets() {
 
 wtb_restore_secret_set() {
   local dir=$1 names=$2 identity=$3 s file
-  for s in "${WTB_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
+  for s in "${WTB_RETIRED_SECRETS[@]}" "${WTB_TUNNEL_SECRETS[@]}"; do
     file=$dir/secrets/$s.age
     if [[ " $names " == *" $s "* ]]; then
-      age -d -i "$identity" "$file" | podman secret create --replace "$s" - >/dev/null || return 1
+      # podman 4.9 refuses "secret create --replace" for a name that does not exist yet ("deleting secret :
+      # : no secret data with ID"), e.g. a removed setting's secret cleared with secret.sh before the restore.
+      local -a create=(secret create)
+      if podman secret exists "$s"; then create+=(--replace); fi
+      age -d -i "$identity" "$file" | podman "${create[@]}" "$s" - >/dev/null || return 1
     elif podman secret exists "$s"; then
       podman secret rm "$s" >/dev/null || return 1
     fi

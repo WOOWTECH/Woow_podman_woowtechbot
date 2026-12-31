@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tests/runtime.sh: the HA add-on's runtime verification (scripts/verify-image.sh in the add-on
 # repo), run on the Podman path. Not for CI: it needs the built image. It touches nothing of the
-# installed bot: a throwaway container without network, its own disposable /data, and fixture Odoo MCP
-# URLs given as root-only secret files the way podman mounts them.
+# installed bot: a throwaway container without network and its own disposable /data. From 0.1.14-1 the
+# Odoo MCP settings are gone: no read-only Odoo gateway may start and no podman secret is mounted.
 #
 #   tests/runtime.sh [image]     default: localhost/woowtechbot-podman:<VERSION>
 # shellcheck source-path=SCRIPTDIR
@@ -22,18 +22,11 @@ name="woowtechbot-runtime-${run##*.}"
 volume="${name}-data"
 cleanup() { podman rm -f "$name" >/dev/null 2>&1 || :; podman volume rm "$volume" >/dev/null 2>&1 || :; rm -rf "$run"; }
 trap cleanup EXIT
-mkdir -m 700 "$run/secrets"
-# The same fixture hosts as the add-on's check; built from parts for the repo's credential scan.
-fixture() { printf 'https://%s/%s_fixture_%s/mcp' "$1" private "$2"; }
-fixture apun-mcp-odoo.woowtech.io a >"$run/secrets/woowtechbot-apporo-odoo-mcp-url"
-fixture woowtech-mcp-odoo.woowtech.io b >"$run/secrets/woowtechbot-woow-prod-odoo-mcp-url"
-chmod 400 "$run/secrets"/*
 
 podman volume create "$volume" >/dev/null
 podman run -d --name "$name" --network none --cpus 2 --memory 3g --memory-swap 3g \
   --mount "type=volume,source=$volume,destination=/data" \
   --tmpfs /run/woowtechbot:rw,mode=0700,size=1m \
-  --mount "type=bind,src=$run/secrets,dst=/run/secrets,readonly" \
   -e OMB_CONTROL_PLANE_URL= -e OMB_DISABLE_MODEL_MANIFEST_FETCH=1 -e OMB_DISABLE_MODEL_CATALOG_FETCH=1 \
   "$image" >/dev/null
 
@@ -48,31 +41,16 @@ for (let n = 0; n < 480; n++) {
   await setTimeout(250);
 }
 assert(healthy, 'server did not become healthy');
+// the Odoo MCP settings went in 0.1.14-1: neither read-only gateway listens, no managed entry is on
 for (const port of [8093, 8094]) {
-  let status = 0;
-  for (let n = 0; n < 120 && status !== 200; n++) {
-    try { status = (await fetch(`http://127.0.0.1:${port}/healthz`)).status; } catch {}
-    if (status !== 200) await setTimeout(250);
-  }
-  assert.equal(status, 200, `isolated MCP gateway ${port} did not start`);
+  let listening = true;
+  try { await fetch(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(2000) }); } catch { listening = false; }
+  assert.equal(listening, false, `an Odoo MCP gateway listens on ${port}`);
 }
-const expected = new Map([
-  ['ha_apporo_odoo_ro', 'http://127.0.0.1:8093/mcp'],
-  ['ha_woow_prod_odoo_ro', 'http://127.0.0.1:8094/mcp'],
-]);
-let managed;
-for (let n = 0; n < 120; n++) {
-  managed = await (await fetch(base + '/api/mcp/servers')).json();
-  const ready = managed.servers.filter(server => expected.has(server.name));
-  if (ready.length === expected.size && ready.every(server => server.enabled === true)) break;
-  await setTimeout(250);
+const managed = await (await fetch(base + '/api/mcp/servers')).json();
+for (const server of managed.servers.filter(item => /^ha_.*_odoo_ro$/.test(item.name))) {
+  assert.equal(server.enabled, false, `${server.name} is enabled`);
 }
-for (const server of managed.servers.filter(server => expected.has(server.name))) {
-  assert.equal(server.url, expected.get(server.name));
-  assert.equal(server.enabled, true);
-  expected.delete(server.name);
-}
-assert.equal(expected.size, 0, 'managed MCP entries were not installed');
 const edition = await (await fetch(base + '/api/edition')).json();
 assert.equal(edition.edition, 'oss');
 const unpaired = await fetch('http://127.0.0.1:8080/api/config');
@@ -84,28 +62,13 @@ assert.equal(forged.status, 403, 'ingress edge admitted a non-Supervisor source'
 const { execFileSync } = await import('node:child_process');
 const versions = {};
 for (const command of ['claude', 'codex']) versions[command] = execFileSync(command, ['--version'], { encoding: 'utf8', timeout: 15000 }).trim();
-console.log(JSON.stringify({ healthy, gateways: [8093, 8094], edition: edition.edition, unpaired: unpaired.status, forgedIngress: forged.status, engines: versions }));
+console.log(JSON.stringify({ healthy, gateways: [], edition: edition.edition, unpaired: unpaired.status, forgedIngress: forged.status, engines: versions }));
 NODE
 
-podman exec "$name" sh -c 'test "$(stat -c %a:%U /run/secrets/woowtechbot-apporo-odoo-mcp-url)" = 400:root' \
-  || ql_die "the secret files are not root-only in the container"
-if podman exec -u maus "$name" cat /run/secrets/woowtechbot-apporo-odoo-mcp-url >/dev/null 2>&1; then
-  ql_die "the bots' user can read a secret"
-fi
-if podman exec -u maus "$name" sh -c 'grep -rqs private_fixture_ /data /tmp 2>/dev/null'; then
-  ql_die "a fixture MCP URL is readable by the bots' user under /data or /tmp"
+if podman exec "$name" sh -c 'ls -A /run/secrets 2>/dev/null | grep -q woowtechbot-'; then
+  ql_die "a woowtechbot podman secret is mounted into the container"
 fi
 podman inspect --format 'runtime: state={{.State.Status}} oom={{.State.OOMKilled}}' "$name"
-podman exec -i "$name" node --input-type=module <<'NODE'
-import assert from 'node:assert/strict';
-for (const name of ['ha_apporo_odoo_ro', 'ha_woow_prod_odoo_ro']) {
-  const response = await fetch(`http://127.0.0.1:8799/api/mcp/servers/${name}`, {
-    method: 'PATCH', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ enabled: false }),
-  });
-  assert(response.ok, `could not disable ${name}`);
-}
-NODE
 podman restart --time 30 "$name" >/dev/null
 podman exec -i "$name" node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
@@ -120,11 +83,9 @@ for (let n = 0; n < 480; n++) {
 assert(healthy, 'server did not become healthy after restart');
 await sleep(2500);
 const { servers } = await (await fetch(base + '/api/mcp/servers')).json();
-for (const name of ['ha_apporo_odoo_ro', 'ha_woow_prod_odoo_ro']) {
-  const server = servers.find(item => item.name === name);
-  assert(server, `missing ${name} after restart`);
-  assert.equal(server.enabled, false, `${name} was re-enabled on restart`);
+for (const server of servers.filter(item => /^ha_.*_odoo_ro$/.test(item.name))) {
+  assert.equal(server.enabled, false, `${server.name} was enabled on restart`);
 }
-console.log(JSON.stringify({ restartHealthy: true, disabledMcpPreserved: true }));
+console.log(JSON.stringify({ restartHealthy: true, odooMcpOff: true }));
 NODE
 ql_info "runtime checks passed"

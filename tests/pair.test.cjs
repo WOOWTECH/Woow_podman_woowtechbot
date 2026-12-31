@@ -256,6 +256,7 @@ test('signout signs out one known device', async () => {
 });
 
 test('state is what the Cockpit page shows, and never a code', async () => {
+  // signin_relay_url is what an options.json written by 0.1.13-1 or older may still hold: it shows nowhere
   fs.writeFileSync(optionsFile, JSON.stringify({ public_url: 'https://bot.example.com/', published_url: 'https://apps.example.net',
     signin_relay_url: 'https://relay.example.com/api/woowtechbot/signin-mail' }));
   state.pairings.push({ id: 'mine', label: 'Cockpit phone (alice)', expiresAt: Date.now() + 1000, code: 'SECRET-CODE' });
@@ -265,7 +266,7 @@ test('state is what the Cockpit page shows, and never a code', async () => {
   assert.equal(view.version, '0.1.169');
   assert.equal(view.publicUrl, 'https://bot.example.com');
   assert.equal(view.publishedUrl, 'https://apps.example.net');
-  assert.equal(view.emailReady, false, 'the relay needs its token too');
+  assert.equal('emailReady' in view, false, 'the sign-in mail line went with the relay settings in 0.1.14-1');
   assert.deepEqual(view.engines, [{ id: 'claude', name: 'Claude', ready: false }, { id: 'openai', name: 'OpenAI', ready: true }]);
   assert.deepEqual(view.pending.map(p => [p.id, p.kind]), [['old-browser', null], ['ha-phone', null], ['mine', 'phone']]);
   assert.deepEqual(view.devices.map(d => d.id), ['sess-1']);
@@ -275,17 +276,17 @@ test('state is what the Cockpit page shows, and never a code', async () => {
 });
 
 test('settings all empty: the first one-time code from Cockpit still signs in an administrator; off features are listed', async () => {
-  // entry.cjs with every setting empty: no public URL, no first administrator email, no mail
-  fs.writeFileSync(optionsFile, JSON.stringify({ public_url: '', ingress_origin: 'http://127.0.0.1', llm_gw_enabled: false }));
+  // entry.cjs with every setting empty: no public URL, no first administrator email
+  fs.writeFileSync(optionsFile, JSON.stringify({ public_url: '', ingress_origin: 'http://127.0.0.1' }));
   fs.writeFileSync(featureFile, JSON.stringify({ schema: 'woowtechbot-feature-status-v1', source: 'podman-entry',
-    features: [{ name: 'android_push', enabled: false, reason: 'missing_relay_url' }] }));
+    features: [{ name: 'published_url', enabled: false, reason: 'needs_https_public_url' }] }));
   try {
     const out = capture();
     await pair.run(['state', '--by', 'alice'], { stdout: out.stdout });
     const view = JSON.parse(out.text());
     assert.equal(view.adminEmailConfigured, false);
     assert.equal(view.publicUrl, '');
-    assert.deepEqual(view.features, [{ name: 'android_push', enabled: false, reason: 'missing_relay_url' }]);
+    assert.deepEqual(view.features, [{ name: 'published_url', enabled: false, reason: 'needs_https_public_url' }]);
     const code = capture();
     assert.equal(await pair.run(['browser', '--json', '--by', 'alice', '--local-origin', 'http://127.0.0.1:18799'], { stdout: code.stdout }), 0);
     const post = state.calls.find(c => c.method === 'POST');
