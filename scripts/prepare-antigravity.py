@@ -16,7 +16,7 @@ URL = 'https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.4.3-
 SHA256 = '0634ce5306ba92c932945455e7a83fda78e2d99c33fa8aa6ee0566206a382714'
 ARCHIVE_BYTES = 336846435
 MEMBERS = {'agy_acp_server.par': 927707135, 'localharness_external': 133926136}
-CORE_SHA256 = '35dccba8f9dc1f09794fe6950a6252cad1b69515f84b3b444f4a95d511ba5c0a'
+CORE_SHA256 = '98373d7d31f290df69cf0874a07f3bdc5a5cae0261bf0df7f86c8471d7238eba'
 if CORE_SHA256:
     root = Path(__file__).resolve().parents[1]
     raw = (root / 'config/core.lock.json').read_bytes()
